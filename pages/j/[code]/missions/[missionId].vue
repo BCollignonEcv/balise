@@ -1,12 +1,14 @@
 <script setup lang="ts">
-import { ChevronLeft, MapPin } from '@lucide/vue'
+import { ChevronLeft, Info, MapPin } from '@lucide/vue'
 import type { TeamSubmission } from '~/types/database'
 import type { SubmitResult } from '~/composables/useSubmitAnswer'
 
 const route = useRoute()
 const { game, me } = usePlayerSession()
 const { data } = usePlayerGameData()
-const { gameOver, notStarted } = useGameClock()
+const clock = useGameClock()
+const { gameOver, notStarted, now } = clock
+const { sessionOf, stateOf, missionState, windowOf } = usePlayerSessions(clock)
 
 const missionId = computed(() => route.params.missionId as string)
 const mission = computed(() => data.value.missions.find(m => m.id === missionId.value) ?? null)
@@ -15,7 +17,25 @@ const history = computed(() =>
     .filter(s => s.mission_id === missionId.value)
     .sort((a, b) => b.created_at.localeCompare(a.created_at)),
 )
-const progress = computed(() => (mission.value ? missionProgress(mission.value, data.value.submissions, gameOver.value) : null))
+const session = computed(() => (mission.value ? sessionOf(mission.value) : null))
+/** État de cette mission pour l'équipe (une mission clé est toujours ouverte). */
+const sessionState = computed(() => (session.value ? missionState(mission.value!) : null))
+const isKey = computed(() => !!session.value && !!mission.value?.is_key)
+const progress = computed(() => (mission.value
+  ? missionProgress(mission.value, data.value.submissions, gameOver.value || sessionState.value === 'closed')
+  : null))
+
+/** Ex. « Manche 1 · jusqu’à 15:00 » */
+const sessionLabel = computed(() => {
+  if (!session.value) return null
+  const w = windowOf(session.value)
+  if (!w) return session.value.label
+  const at = (ms: number) => formatDeadline(new Date(ms).toISOString(), now.value)
+  if (isKey.value) return `Mission clé · ${session.value.label}`
+  if (sessionState.value === 'open') return `${session.value.label} · jusqu’à ${at(w.closesAt)}`
+  if (sessionState.value === 'closed') return `${session.value.label} · terminée depuis ${at(w.closesAt)}`
+  return `${session.value.label} · ouvre à ${at(w.opensAt)}`
+})
 
 useHead(() => ({ title: mission.value ? `${mission.value.title} · Jeu de piste` : 'Mission' }))
 
@@ -26,6 +46,9 @@ const closedReason = computed(() => {
   if (!progress.value) return null
   if (gameOver.value) return 'La partie est terminée : plus aucune réponse ne peut être envoyée.'
   if (notStarted.value) return 'Le jeu n’a pas encore commencé.'
+  if (sessionState.value === 'closed') return 'Cette session est terminée : plus aucune réponse ne peut être envoyée pour cette mission.'
+  if (sessionState.value === 'upcoming') return 'Cette session n’a pas encore commencé.'
+  if (sessionState.value === 'locked') return 'Réussis d’abord la mission clé de cette session.'
   if (progress.value.completed) {
     return mission.value!.max_validations > 1
       ? `Bravo ! Nombre maximum de validations atteint (${mission.value!.max_validations}).`
@@ -41,13 +64,27 @@ const closedReason = computed(() => {
 const gameData = usePlayerGameData()
 const result = ref<{ tone: 'validated' | 'refused' | 'pending'; title: string; lines: string[] } | null>(null)
 
+/** Message après validation d'une mission clé : session débloquée maintenant ou plus tard. */
+function unlockLine(): string | null {
+  if (!isKey.value || !session.value) return null
+  const label = session.value.label
+  const time = stateOf(session.value) // encore « locked » ici : les données ne sont pas rechargées
+  const w = windowOf(session.value)
+  if (time === 'closed') return null
+  if (time === 'upcoming' && w) return `« ${label} » est débloquée : ses missions s’ouvriront à ${formatTime(w.opensAt)}.`
+  return `« ${label} » est débloquée : ses missions sont disponibles !`
+}
+
 function onSubmitted(r: SubmitResult) {
   const m = mission.value!
   if (r.status === 'validated') {
+    const lines = r.bonus_pending ? ['Le bonus sera vérifié par l’organisateur.'] : []
+    const unlock = unlockLine()
+    if (unlock) lines.unshift(unlock)
     result.value = {
       tone: 'validated',
       title: `Réponse validée ! +${m.base_points} pts`,
-      lines: r.bonus_pending ? ['Le bonus sera vérifié par l’organisateur.'] : [],
+      lines,
     }
   }
   else if (r.status === 'refused') {
@@ -58,6 +95,16 @@ function onSubmitted(r: SubmitResult) {
     result.value = { tone: 'refused', title: 'Réponse refusée', lines }
   }
   else {
+    if (isKey.value) {
+      result.value = {
+        tone: 'pending',
+        title: 'Réponse envoyée !',
+        lines: ['La session sera débloquée dès que l’organisateur aura validé ta réponse.'],
+      }
+      gameData.refresh()
+      window.scrollTo({ top: 0, behavior: 'smooth' })
+      return
+    }
     result.value = {
       tone: 'pending',
       title: 'Réponse envoyée !',
@@ -109,8 +156,18 @@ function submissionPointsLabel(s: TeamSubmission) {
         />
       </div>
 
+      <p v-if="sessionLabel" class="detail__session" :class="{ 'is-open': sessionState === 'open' }">{{ sessionLabel }}</p>
       <h1 class="detail__title">{{ mission.title }}</h1>
+      <p v-if="isKey" class="detail__key">
+        La réussir débloque les autres missions de « {{ session!.label }} ».
+        Elle est disponible pendant toute la partie.
+      </p>
       <p v-if="mission.description" class="detail__description">{{ mission.description }}</p>
+
+      <aside v-if="mission.notes" class="notes">
+        <h2 class="notes__title"><Info :size="18" aria-hidden="true" /> À savoir</h2>
+        <p class="notes__text">{{ mission.notes }}</p>
+      </aside>
 
       <section class="points">
         <div class="points__row">
@@ -243,6 +300,25 @@ function submissionPointsLabel(s: TeamSubmission) {
   right: var(--space-3);
 }
 
+.detail__session {
+  margin-bottom: calc(-1 * var(--space-3));
+  color: var(--color-text-muted);
+  font-weight: 700;
+}
+
+.detail__session.is-open {
+  color: var(--color-primary);
+}
+
+.detail__key {
+  margin-top: calc(-1 * var(--space-2));
+  padding: var(--space-3) var(--space-4);
+  border-radius: var(--card-radius);
+  background: var(--color-text);
+  color: var(--color-surface);
+  font-weight: 600;
+}
+
 .detail__title {
   font-size: clamp(1.75rem, 8vw, 2.25rem);
   font-weight: 800;
@@ -251,6 +327,30 @@ function submissionPointsLabel(s: TeamSubmission) {
 .detail__description {
   color: var(--color-text-muted);
   font-size: 1.0625rem;
+  white-space: pre-line;
+}
+
+.notes {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: var(--space-4) var(--space-5);
+  border-left: 4px solid var(--color-primary);
+  border-radius: var(--card-radius);
+  background: var(--color-primary-soft);
+}
+
+.notes__title {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  color: var(--color-primary);
+  font-family: var(--font-body);
+  font-size: 1rem;
+  font-weight: 700;
+}
+
+.notes__text {
   white-space: pre-line;
 }
 

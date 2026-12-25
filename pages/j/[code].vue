@@ -6,7 +6,12 @@ import type { RealtimeChannel } from '@supabase/supabase-js'
  * Charge la partie, applique son thème, redirige selon que cet appareil a
  * déjà choisi un nom, et réagit en direct à une réinitialisation par l'admin.
  */
-definePageMeta({ layout: 'game' })
+definePageMeta({
+  layout: 'game',
+  // Un code saisi en minuscules est remis en majuscules en rejoignant : même partie, donc même
+  // page. Sinon elle serait recréée, et l'ancienne couperait en partant les données en direct.
+  key: route => `/j/${String((route.params as { code?: string }).code ?? '').toUpperCase()}`,
+})
 
 const route = useRoute()
 const supabase = usePlayerSupabase()
@@ -54,16 +59,60 @@ function subscribe(gameId: string) {
     .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'games', filter: `id=eq.${gameId}` }, () => {
       load(code.value, { silent: true })
     })
-    .subscribe()
+    // Aussi rappelé après chaque reconnexion : les événements manqués ne sont pas rejoués.
+    .subscribe((status) => {
+      if (status !== 'SUBSCRIBED') return
+      load(code.value, { silent: true })
+      leaderboard.refresh()
+    })
 }
 
-/** Au retour sur l'onglet : vérifie que la session est toujours valide (notification manquée, veille…). */
-function onVisible() {
-  if (document.visibilityState !== 'visible') return
+/* Au retour sur l'onglet ou du réseau : vérifie que la session est toujours valide et recharge tout. */
+useCatchUp(() => {
   load(code.value, { silent: true })
   gameData.refresh()
   leaderboard.refresh()
-}
+})
+
+/*
+ * Ouverture d'une session : aucune ligne ne change en base à ce moment-là, le temps réel
+ * ne prévient donc pas. On recharge les missions quand l'horloge (calée sur le serveur)
+ * passe l'heure d'ouverture, avec une petite marge pour l'écart d'horloge estimé.
+ * Même chose à la fermeture d'une session que l'équipe n'a jamais débloquée.
+ */
+const clock = useGameClock()
+const { isSplit, stateOf } = usePlayerSessions(clock)
+const sessionNotice = useSessionOpenedNotice()
+/** Sessions ouvertes ou terminées (selon l'horloge) dont on n'a encore que l'aperçu des missions. */
+const sessionsToReveal = computed(() => {
+  if (!isSplit.value) return []
+  const { sessions, upcoming } = gameData.data.value
+  return sessions.filter(s => ['open', 'closed'].includes(stateOf(s)) && upcoming.some(m => m.session_id === s.id))
+})
+let revealTimer: ReturnType<typeof setTimeout> | undefined
+let revealAttempts = 0
+// Rejoué aussi après chaque rechargement (nouvel aperçu) : si le serveur n'a pas encore
+// ouvert la session (écart d'horloge d'une ou deux secondes), on réessaie un peu plus tard.
+watch(
+  [() => sessionsToReveal.value.map(s => s.id).join(','), () => gameData.data.value.upcoming],
+  ([ids], [previousIds]) => {
+    clearTimeout(revealTimer)
+    if (!ids) {
+      revealAttempts = 0
+      return
+    }
+    const opened = sessionsToReveal.value.filter(s => stateOf(s) === 'open')
+    if (ids !== previousIds && opened.length) {
+      sessionNotice.value = `${opened.map(s => s.label).join(', ')} : de nouvelles missions sont disponibles !`
+    }
+    if (revealAttempts < 5) {
+      revealTimer = setTimeout(() => {
+        revealAttempts++
+        gameData.refresh()
+      }, 1500 * (revealAttempts + 1))
+    }
+  },
+)
 
 /* Missions, soumissions de l'équipe et classement : chargés dès que le participant est identifié. */
 watch([() => game.value?.id, () => me.value?.team_id], ([gameId, teamId]) => {
@@ -79,12 +128,11 @@ onMounted(async () => {
   ready.value = true
   guard()
   if (game.value) subscribe(game.value.id)
-  document.addEventListener('visibilitychange', onVisible)
 })
 
 onBeforeUnmount(() => {
-  document.removeEventListener('visibilitychange', onVisible)
   if (channel) supabase.removeChannel(channel)
+  clearTimeout(revealTimer)
   gameData.stop()
 })
 

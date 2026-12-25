@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { KeyRound, Lock } from '@lucide/vue'
 import type { RouteLocationRaw } from 'vue-router'
 import type { AnswerType, MissionStatus } from '~/types/game'
 
@@ -18,6 +19,12 @@ const props = defineProps<{
   to?: RouteLocationRaw
   /** « grid » : carte verticale ; « list » : ligne compacte (vignette à gauche). */
   layout?: 'grid' | 'list'
+  /** Session pas encore ouverte : carte verrouillée avec ce libellé (ex. « Dès 15:00 »). */
+  lockedLabel?: string
+  /** Session terminée : carte atténuée, non cliquable. */
+  closed?: boolean
+  /** Mission clé : sa validation débloque les autres missions de sa session. */
+  isKey?: boolean
 }>()
 
 const repeatable = computed(() => (props.maxValidations ?? 1) > 1)
@@ -26,21 +33,27 @@ const statusLabel = computed(() => {
   if (props.status === 'validated' && repeatable.value && (props.validatedCount ?? 0) > 1) {
     return `Validée ${props.validatedCount} fois`
   }
+  if (props.closed && props.status === 'refused') return 'Fermée'
   return undefined
 })
 
-const tag = computed(() => (props.to ? resolveComponent('NuxtLink') : 'article'))
+const tag = computed(() => (props.to && !props.lockedLabel && !props.closed ? resolveComponent('NuxtLink') : 'article'))
 </script>
 
 <template>
   <component
     :is="tag"
-    :to="to"
+    :to="tag === 'article' ? undefined : to"
     class="mission-card"
-    :class="[`mission-card--${status}`, { 'mission-card--list': layout === 'list' }]"
+    :class="[`mission-card--${status}`, {
+      'mission-card--list': layout === 'list',
+      'mission-card--locked': !!lockedLabel,
+      'mission-card--closed': closed,
+    }]"
   >
     <div class="mission-card__media" :class="{ placeholder: !imageUrl }">
       <img v-if="imageUrl" :src="imageUrl" alt="" loading="lazy">
+      <Lock v-if="lockedLabel" class="mission-card__lock" :size="28" aria-hidden="true" />
       <AnswerTypeIcon class="mission-card__type" :types="answerTypes" />
       <PointsBadge v-if="layout !== 'list'" class="mission-card__points" :points="basePoints" />
     </div>
@@ -52,13 +65,19 @@ const tag = computed(() => (props.to ? resolveComponent('NuxtLink') : 'article')
       </div>
 
       <div class="mission-card__meta">
+        <span v-if="isKey" class="mission-card__key"><KeyRound :size="13" :stroke-width="2.5" aria-hidden="true" /> Mission clé</span>
         <BonusBadge v-if="hasBonus" />
         <span v-if="repeatable" class="mission-card__repeat">{{ validatedCount ?? 0 }} / {{ maxValidations }}</span>
       </div>
 
       <div class="mission-card__footer">
-        <StatusBadge :status="status" :label="statusLabel" />
-        <span v-if="lastRefused && status === 'todo'" class="mission-card__hint">Réponse refusée, réessaie</span>
+        <span v-if="lockedLabel" class="mission-card__locked">
+          <Lock :size="13" :stroke-width="2.5" aria-hidden="true" /> {{ lockedLabel }}
+        </span>
+        <template v-else>
+          <StatusBadge :status="status" :label="statusLabel" />
+          <span v-if="lastRefused && status === 'todo' && !closed" class="mission-card__hint">Réponse refusée, réessaie</span>
+        </template>
       </div>
     </div>
   </component>
@@ -94,6 +113,43 @@ a.mission-card:active {
 .mission-card--refused .mission-card__media {
   filter: grayscale(0.7);
   opacity: 0.8;
+}
+
+.mission-card--locked,
+.mission-card--closed {
+  box-shadow: none;
+}
+
+.mission-card--locked .mission-card__media,
+.mission-card--closed .mission-card__media {
+  filter: grayscale(0.8);
+  opacity: 0.7;
+}
+
+.mission-card--locked .mission-card__body,
+.mission-card--closed .mission-card__body {
+  opacity: 0.75;
+}
+
+.mission-card__lock {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  color: var(--color-text-muted);
+  transform: translate(-50%, -50%);
+}
+
+.mission-card__locked {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  padding: 3px 10px;
+  border-radius: var(--radius-pill);
+  background: var(--status-todo-bg);
+  color: var(--status-todo-fg);
+  font-size: 0.8125rem;
+  font-weight: 600;
+  white-space: nowrap;
 }
 
 .mission-card__media {
@@ -176,6 +232,18 @@ a.mission-card:active {
 
 .mission-card__meta:empty {
   display: none;
+}
+
+.mission-card__key {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  padding: 2px 8px;
+  border-radius: 6px;
+  background: var(--color-text);
+  color: var(--color-surface);
+  font-size: 0.8125rem;
+  font-weight: 700;
 }
 
 .mission-card__repeat {

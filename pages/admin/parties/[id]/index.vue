@@ -26,6 +26,7 @@ useHead(() => ({ title: `${game.value?.name ?? 'Partie'} · Admin Balise` }))
 const shareUrl = computed(() => (game.value ? `${window.location.origin}/j/${game.value.code}` : ''))
 
 const missionCount = ref<number | null>(null)
+const sessionCount = ref<number | null>(null)
 const participantCount = ref<number | null>(null)
 const pendingCount = ref<number | null>(null)
 
@@ -34,7 +35,12 @@ const sections = computed(() => [
     label: 'Missions',
     icon: ListChecks,
     to: `/admin/parties/${gameId}/missions`,
-    detail: missionCount.value === null ? '' : `${missionCount.value} mission${missionCount.value > 1 ? 's' : ''}`,
+    detail: missionCount.value === null
+      ? ''
+      : `${missionCount.value} mission${missionCount.value > 1 ? 's' : ''}`
+        + (game.value?.mode === 'split' && sessionCount.value !== null
+          ? ` · ${sessionCount.value} session${sessionCount.value > 1 ? 's' : ''}`
+          : ''),
   },
   {
     label: 'Équipes et participants',
@@ -58,7 +64,7 @@ const sections = computed(() => [
 
 async function load() {
   loading.value = true
-  const [gameRes, missionsRes, participantsRes, pendingRes] = await Promise.all([
+  const [gameRes, missionsRes, participantsRes, pendingRes, sessionsRes] = await Promise.all([
     supabase.from('games').select('*').eq('id', gameId).maybeSingle(),
     supabase.from('missions').select('id', { count: 'exact', head: true }).eq('game_id', gameId),
     supabase.from('participants').select('id', { count: 'exact', head: true }).eq('game_id', gameId),
@@ -67,7 +73,9 @@ async function load() {
       .select('id', { count: 'exact', head: true })
       .eq('game_id', gameId)
       .or('status.eq.pending,bonus_state.eq.pending'),
+    supabase.from('game_sessions').select('id', { count: 'exact', head: true }).eq('game_id', gameId),
   ])
+  sessionCount.value = sessionsRes.count ?? null
   pendingCount.value = pendingRes.count ?? null
   if (gameRes.error) loadError.value = friendlyError(gameRes.error)
   else if (!gameRes.data) loadError.value = 'Partie introuvable.'
@@ -146,9 +154,28 @@ async function resetResponses() {
   for (let i = 0; i < paths.length; i += 100) {
     await supabase.storage.from(SUBMISSIONS_BUCKET).remove(paths.slice(i, i + 100))
   }
-  busy.value = false
   pendingCount.value = 0
   actionNotice.value = 'Toutes les réponses ont été effacées.'
+  await resetClock()
+  busy.value = false
+}
+
+/**
+ * Partie splitée dont le chrono a déjà tourné : l'heure de début est effacée. Elle sera fixée
+ * au prochain lancement, ou tout de suite par le serveur si la partie est « En cours ».
+ */
+async function resetClock() {
+  const g = game.value
+  if (g?.mode !== 'split' || !g.starts_at || new Date(g.starts_at).getTime() > Date.now()) return
+  const { data, error } = await supabase.from('games').update({ starts_at: null }).eq('id', gameId).select('*').single()
+  if (error) {
+    actionError.value = friendlyError(error)
+    return
+  }
+  game.value = data as Game
+  actionNotice.value += game.value.starts_at
+    ? ' Le chrono des sessions repart de maintenant.'
+    : ' Le chrono des sessions démarrera au prochain lancement.'
 }
 
 async function toggleArchive() {
@@ -240,7 +267,7 @@ onMounted(async () => {
       <!-- Actions -->
       <section class="panel">
         <h2 class="panel__title">Actions</h2>
-        <p class="field__hint">La duplication copie les missions et le thème, sans les équipes ni les participants.</p>
+        <p class="field__hint">La duplication copie les missions, les sessions et le thème, sans les équipes ni les participants.</p>
         <div class="actions">
           <AppButton variant="outline" :disabled="busy" @click="duplicate">
             <Copy :size="16" aria-hidden="true" /> Dupliquer
@@ -252,7 +279,7 @@ onMounted(async () => {
         </div>
         <div class="reset">
           <p class="field__hint">
-            Pour une répétition : efface toutes les réponses et les ajustements de points, en gardant missions, équipes et participants.
+            Pour une répétition : efface toutes les réponses et les ajustements de points, et remet le chrono des sessions à zéro, en gardant missions, équipes et participants.
           </p>
           <AppButton variant="danger" :disabled="busy" @click="resetResponses">
             <RotateCcw :size="16" aria-hidden="true" /> Réinitialiser les réponses

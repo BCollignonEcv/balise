@@ -1,12 +1,16 @@
 <script setup lang="ts">
 import { AlignLeft, Camera, Crosshair, ImagePlus, MapPin, Trash2, Video } from '@lucide/vue'
 import { ANSWER_TYPE_LABELS, sortAnswerTypes, type AnswerType } from '~/types/game'
-import type { Mission, MissionSecret, ValidationMode } from '~/types/database'
+import type { GameSession, Mission, MissionSecret, ValidationMode } from '~/types/database'
 import type { MissionFormValues, MissionImageChange } from '~/composables/useMissionAdmin'
 
 const props = defineProps<{
   mission?: Mission | null
   secret?: MissionSecret | null
+  /** Sessions de la partie, uniquement en partie splitée (sinon le champ est masqué). */
+  sessions?: GameSession[]
+  /** Session présélectionnée pour une nouvelle mission. */
+  defaultSessionId?: string | null
   submitLabel: string
   saving?: boolean
   error?: string | null
@@ -18,8 +22,11 @@ const m = props.mission
 const s = props.secret
 
 const form = reactive({
+  sessionId: (m ? m.session_id : props.defaultSessionId) ?? '',
+  isKey: m?.is_key ?? false,
   title: m?.title ?? '',
   description: m?.description ?? '',
+  notes: m?.notes ?? '',
   basePoints: m?.base_points ?? 50,
   answerTypes: [...(m?.answer_types ?? ['photo'])] as AnswerType[],
   validationMode: (m?.validation_mode ?? 'manual') as ValidationMode,
@@ -163,8 +170,12 @@ function submit() {
   emit(
     'submit',
     {
+      // Champ masqué (partie classique) : la session existante est conservée telle quelle.
+      session_id: props.sessions?.length ? form.sessionId || null : (m?.session_id ?? null),
+      is_key: props.sessions?.length ? !!form.sessionId && form.isKey : (m?.is_key ?? false),
       title: form.title.trim(),
       description: form.description.trim(),
+      notes: form.notes.trim(),
       base_points: form.basePoints,
       answer_types: sortAnswerTypes(form.answerTypes),
       validation_mode: form.validationMode,
@@ -199,6 +210,29 @@ function submit() {
       <p class="field__hint">Aperçu avec le thème par défaut.</p>
     </div>
 
+    <!-- Disponibilité (partie splitée) -->
+    <section v-if="sessions?.length" class="block">
+      <h2 class="block__title">Disponibilité</h2>
+      <div class="field">
+        <label class="field__label" for="m-session">Session</label>
+        <select id="m-session" v-model="form.sessionId" class="input">
+          <option value="">Fil rouge (toute la partie)</option>
+          <option v-for="session in sessions" :key="session.id" :value="session.id">
+            {{ session.label }} · {{ formatOffset(session.start_offset_min) }} → {{ formatOffset(session.end_offset_min) }}
+          </option>
+        </select>
+        <span class="field__hint">
+          Une mission rattachée à une session n’accepte des réponses que pendant celle-ci. Avant l’ouverture, les équipes voient seulement son titre.
+        </span>
+      </div>
+      <AppSwitch
+        v-if="form.sessionId"
+        v-model="form.isKey"
+        label="Mission clé de la session"
+        hint="Disponible pendant toute la partie, sans contrainte horaire. Les autres missions de la session ne s’ouvrent pour une équipe qu’une fois celle-ci validée. Astuce : une réponse texte en validation automatique débloque immédiatement."
+      />
+    </section>
+
     <!-- Contenu -->
     <section class="block">
       <h2 class="block__title">Contenu</h2>
@@ -209,6 +243,17 @@ function submit() {
       <div class="field">
         <label class="field__label" for="m-desc">Description</label>
         <textarea id="m-desc" v-model="form.description" class="input" rows="4" placeholder="Ce que l’équipe doit faire, et comment le prouver." />
+      </div>
+      <div class="field">
+        <label class="field__label" for="m-notes">Notes <span class="optional">(optionnelles)</span></label>
+        <textarea
+          id="m-notes"
+          v-model="form.notes"
+          class="input"
+          rows="3"
+          placeholder="Ex. : Tous les membres de l’équipe doivent apparaître sur la photo. Interdit de demander aux passants."
+        />
+        <span class="field__hint">Règles supplémentaires ou complément d’information, affichés aux équipes dans un encadré « À savoir », sous la description.</span>
       </div>
       <div class="field">
         <label class="field__label" for="m-points">Points de base</label>

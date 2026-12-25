@@ -81,13 +81,18 @@ export function useAdminReview(gameId: string) {
     refreshTimer = setTimeout(fetchSubmissions, 300)
   }
 
+  useCatchUp(scheduleRefresh)
+
   onMounted(async () => {
     await load()
     channel = supabase
       .channel(`admin-review:${gameId}`)
       .on('postgres_changes', { event: '*', schema: 'public', table: 'submissions', filter: `game_id=eq.${gameId}` }, scheduleRefresh)
       .on('postgres_changes', { event: '*', schema: 'public', table: 'score_adjustments', filter: `game_id=eq.${gameId}` }, scheduleRefresh)
-      .subscribe()
+      // Aussi rappelé après chaque reconnexion : les événements manqués ne sont pas rejoués.
+      .subscribe((status) => {
+        if (status === 'SUBSCRIBED') scheduleRefresh()
+      })
   })
 
   onBeforeUnmount(() => {

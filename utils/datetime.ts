@@ -14,6 +14,14 @@ export function localInputToIso(value: string): string | null {
   return Number.isNaN(d.getTime()) ? null : d.toISOString()
 }
 
+/**
+ * Comme localInputToIso, mais garde la date d'origine si le champ n'a pas été modifié :
+ * il est précis à la minute, le relire tel quel ferait perdre les secondes.
+ */
+export function localInputToIsoKeeping(value: string, original: string | null | undefined): string | null {
+  return original && value === isoToLocalInput(original) ? original : localInputToIso(value)
+}
+
 const dateTimeFormat = new Intl.DateTimeFormat('fr-FR', {
   weekday: 'short',
   day: 'numeric',

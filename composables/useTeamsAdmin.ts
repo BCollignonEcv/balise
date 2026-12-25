@@ -43,8 +43,13 @@ export function useTeamsAdmin(gameId: string) {
         if (index === -1) participants.value.push(row)
         else participants.value[index] = row
       })
-      .subscribe()
+      // Aussi rappelé après chaque reconnexion : les événements manqués ne sont pas rejoués.
+      .subscribe((status) => {
+        if (status === 'SUBSCRIBED') load()
+      })
   }
+
+  useCatchUp(load)
 
   onMounted(async () => {
     await load()

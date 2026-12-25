@@ -1,9 +1,13 @@
 import type { RealtimeChannel } from '@supabase/supabase-js'
-import type { Mission, ScoreAdjustment, TeamSubmission } from '~/types/database'
+import type { GameSession, Mission, ScoreAdjustment, TeamSubmission, UpcomingMission } from '~/types/database'
 
 interface PlayerGameData {
   key: string | null
   missions: Mission[]
+  /** Sessions de la partie (partie splitée). */
+  sessions: GameSession[]
+  /** Aperçu des missions dont la session n'a pas commencé (le contenu reste caché). */
+  upcoming: UpcomingMission[]
   submissions: TeamSubmission[]
   adjustments: ScoreAdjustment[]
   loaded: boolean
@@ -22,6 +26,8 @@ export function usePlayerGameData() {
   const data = useState<PlayerGameData>('player-game-data', () => ({
     key: null,
     missions: [],
+    sessions: [],
+    upcoming: [],
     submissions: [],
     adjustments: [],
     loaded: false,
@@ -29,7 +35,7 @@ export function usePlayerGameData() {
   }))
 
   async function fetchAll(gameId: string, teamId: string) {
-    const [missionsRes, submissionsRes, adjustmentsRes] = await Promise.all([
+    const [missionsRes, submissionsRes, adjustmentsRes, sessionsRes, upcomingRes] = await Promise.all([
       supabase.from('missions').select('*').eq('game_id', gameId).order('position').order('created_at'),
       supabase
         .from('submissions')
@@ -37,8 +43,10 @@ export function usePlayerGameData() {
         .eq('team_id', teamId)
         .order('created_at', { ascending: false }),
       supabase.from('score_adjustments').select('*').eq('team_id', teamId).order('created_at', { ascending: false }),
+      supabase.from('game_sessions').select('*').eq('game_id', gameId),
+      supabase.rpc('get_upcoming_missions', { p_game_id: gameId }),
     ])
-    const error = missionsRes.error ?? submissionsRes.error ?? adjustmentsRes.error
+    const error = missionsRes.error ?? submissionsRes.error ?? adjustmentsRes.error ?? sessionsRes.error ?? upcomingRes.error
     if (error) {
       data.value.error = friendlyError(error)
       return
@@ -46,6 +54,8 @@ export function usePlayerGameData() {
     data.value.missions = missionsRes.data as Mission[]
     data.value.submissions = submissionsRes.data as TeamSubmission[]
     data.value.adjustments = adjustmentsRes.data as ScoreAdjustment[]
+    data.value.sessions = sortSessions(sessionsRes.data as GameSession[])
+    data.value.upcoming = upcomingRes.data as UpcomingMission[]
     data.value.error = null
     data.value.loaded = true
   }
@@ -60,7 +70,7 @@ export function usePlayerGameData() {
     const key = `${gameId}:${teamId}`
     if (data.value.key === key && channel) return
     stop()
-    data.value = { key, missions: [], submissions: [], adjustments: [], loaded: false, error: null }
+    data.value = { key, missions: [], sessions: [], upcoming: [], submissions: [], adjustments: [], loaded: false, error: null }
     await fetchAll(gameId, teamId)
 
     const refresh = () => scheduleRefresh(gameId, teamId)
@@ -70,7 +80,12 @@ export function usePlayerGameData() {
       .on('postgres_changes', { event: '*', schema: 'public', table: 'score_adjustments', filter: `team_id=eq.${teamId}` }, refresh)
       // Mission ajoutée, modifiée ou supprimée par l'admin pendant la partie
       .on('postgres_changes', { event: '*', schema: 'public', table: 'missions', filter: `game_id=eq.${gameId}` }, refresh)
-      .subscribe()
+      // Session ajoutée, décalée ou supprimée par l'admin
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'game_sessions', filter: `game_id=eq.${gameId}` }, refresh)
+      // Aussi rappelé après chaque reconnexion : les événements manqués ne sont pas rejoués.
+      .subscribe((status) => {
+        if (status === 'SUBSCRIBED') refresh()
+      })
   }
 
   function stop() {

@@ -1,5 +1,7 @@
 <script setup lang="ts">
-import { LayoutGrid, List } from '@lucide/vue'
+import { LayoutGrid, List, X } from '@lucide/vue'
+import type { GameSession, Mission, UpcomingMission } from '~/types/database'
+import type { TeamSessionState } from '~/composables/usePlayerSessions'
 
 const { game, me } = usePlayerSession()
 
@@ -20,21 +22,33 @@ function setLayout(value: 'grid' | 'list') {
   catch { /* idem */ }
 }
 const { data } = usePlayerGameData()
-const { gameOver, notStarted } = useGameClock()
+const clock = useGameClock()
+const { gameOver, notStarted, now } = clock
+const { isSplit, sessionOf, keyOf, stateOf, windowOf } = usePlayerSessions(clock)
+const sessionNotice = useSessionOpenedNotice()
 
 type Filter = 'all' | 'todo' | 'validated'
 // useState : le filtre est conservé en revenant d'une mission
 const filter = useState<Filter>('missions-filter', () => 'all')
 
 const cards = computed(() =>
-  data.value.missions.map(mission => ({
-    mission,
-    progress: missionProgress(mission, data.value.submissions, gameOver.value),
-  })),
+  data.value.missions.map((mission) => {
+    const session = sessionOf(mission)
+    // Session terminée : comme en fin de partie, la mission ne peut plus être réussie.
+    // La mission clé, elle, reste disponible pendant toute la partie.
+    const closed = !!session && !mission.is_key && stateOf(session) === 'closed'
+    return {
+      mission,
+      session,
+      closed,
+      progress: missionProgress(mission, data.value.submissions, gameOver.value || closed),
+    }
+  }),
 )
+type Card = (typeof cards.value)[number]
 
 const counts = computed(() => ({
-  all: cards.value.length,
+  all: cards.value.length + upcomingCount.value,
   todo: cards.value.filter(c => c.progress.status === 'todo').length,
   validated: cards.value.filter(c => c.progress.status === 'validated').length,
 }))
@@ -42,6 +56,100 @@ const counts = computed(() => ({
 const visible = computed(() =>
   filter.value === 'all' ? cards.value : cards.value.filter(c => c.progress.status === filter.value),
 )
+
+/* ---- Partie splitée : sections par session ---- */
+interface Section {
+  key: string
+  title: string
+  subtitle: string
+  tone: TeamSessionState | 'all'
+  cards: Card[]
+  upcoming: UpcomingMission[]
+}
+
+const timeLabel = (ms: number) => formatDeadline(new Date(ms).toISOString(), now.value)
+
+function sessionSection(session: GameSession): Section {
+  const state = stateOf(session)
+  const w = windowOf(session)
+  const key = keyOf(session)
+  let subtitle: string
+  if (state === 'open') subtitle = `En cours · jusqu’à ${timeLabel(w!.closesAt)}`
+  else if (state === 'locked') subtitle = `Réussis la mission clé « ${key!.title} » pour la débloquer · jusqu’à ${timeLabel(w!.closesAt)}`
+  else if (state === 'upcoming') {
+    subtitle = w ? `Ouvre ${timeLabel(w.opensAt).includes(' à ') ? 'le ' : 'à '}${timeLabel(w.opensAt)}` : 'À venir'
+    if (key && !data.value.submissions.some(s => s.mission_id === key.id && s.status === 'validated')) {
+      subtitle += ' · mission clé à réussir dès maintenant'
+    }
+  }
+  else subtitle = `Terminée${w ? ` depuis ${timeLabel(w.closesAt)}` : ''}`
+  return {
+    key: session.id,
+    title: session.label,
+    subtitle,
+    tone: state,
+    // La mission clé en tête de sa session
+    cards: visible.value
+      .filter(c => c.session?.id === session.id)
+      .sort((a, b) => Number(b.mission.is_key) - Number(a.mission.is_key)),
+    // Les aperçus ne sont montrés que sans filtre (ils ne sont ni à faire ni validés).
+    upcoming: filter.value === 'all' ? data.value.upcoming.filter(m => m.session_id === session.id) : [],
+  }
+}
+
+/**
+ * En cours d'abord, puis à débloquer, toute la partie, à venir, et enfin terminées
+ * (la plus récente en premier).
+ */
+const sections = computed<Section[]>(() => {
+  if (!isSplit.value) return []
+  const byState = (state: TeamSessionState) => data.value.sessions.filter(s => stateOf(s) === state)
+  const closesAt = (s: GameSession) => s.end_offset_min
+  const result: Section[] = [
+    ...[...byState('open')].sort((a, b) => closesAt(a) - closesAt(b)).map(sessionSection),
+    ...(gameOver.value ? [] : [...byState('locked')].sort((a, b) => closesAt(a) - closesAt(b)).map(sessionSection)),
+    {
+      key: 'all',
+      title: 'Fil rouge',
+      subtitle: 'Disponibles jusqu’à la fin du jeu',
+      tone: 'all',
+      cards: visible.value.filter(c => !c.session),
+      upcoming: [],
+    },
+    // Partie terminée : les sessions jamais ouvertes n'ont plus d'intérêt.
+    ...(gameOver.value ? [] : byState('upcoming').map(sessionSection)),
+    ...[...byState('closed')].sort((a, b) => closesAt(b) - closesAt(a)).map(sessionSection),
+  ]
+  return result.filter(section => section.cards.length || section.upcoming.length)
+})
+
+const upcomingCount = computed(() => (isSplit.value && !gameOver.value ? data.value.upcoming.length : 0))
+
+function lockedLabel(mission: UpcomingMission) {
+  const session = data.value.sessions.find(s => s.id === mission.session_id)
+  if (session && stateOf(session) === 'locked') return 'Mission clé requise'
+  if (session && stateOf(session) === 'closed') return 'Fermée'
+  const w = session ? windowOf(session) : null
+  return w ? `Dès ${timeLabel(w.opensAt)}` : 'Bientôt'
+}
+
+function cardProps(c: Card) {
+  const m: Mission = c.mission
+  return {
+    to: `/j/${game.value!.code}/missions/${m.id}`,
+    title: m.title,
+    basePoints: m.base_points,
+    answerTypes: m.answer_types,
+    status: c.progress.status,
+    imageUrl: assetUrl(m.image_path),
+    hasBonus: !!m.bonus_label,
+    validatedCount: c.progress.validatedCount,
+    maxValidations: m.max_validations,
+    lastRefused: c.progress.lastRefused,
+    closed: c.closed,
+    isKey: isSplit.value && m.is_key && !!c.session,
+  }
+}
 
 const score = computed(() => teamScore(data.value.missions, data.value.submissions, data.value.adjustments))
 
@@ -94,29 +202,49 @@ const filters: { value: Filter; label: string }[] = [
       </div>
     </div>
 
+    <div v-if="sessionNotice" class="session-notice" role="status">
+      <span>{{ sessionNotice }}</span>
+      <button type="button" class="session-notice__close" aria-label="Fermer" @click="sessionNotice = null">
+        <X :size="18" aria-hidden="true" />
+      </button>
+    </div>
+
     <p v-if="data.error" class="form-error" role="alert">{{ data.error }}</p>
     <p v-else-if="!data.loaded" class="muted">Chargement des missions…</p>
-    <p v-else-if="!cards.length" class="muted">Aucune mission pour l’instant.</p>
+    <p v-else-if="!cards.length && !upcomingCount" class="muted">Aucune mission pour l’instant.</p>
+
+    <!-- Partie splitée : une section par session -->
+    <template v-else-if="isSplit">
+      <p v-if="!sections.length" class="muted">
+        {{ filter === 'todo' ? 'Plus aucune mission à faire pour l’instant. Bravo !' : 'Aucune mission validée pour l’instant.' }}
+      </p>
+      <section v-for="section in sections" :key="section.key" class="session" :class="`session--${section.tone}`">
+        <header class="session__head">
+          <h2 class="session__title">{{ section.title }}</h2>
+          <p class="session__subtitle">{{ section.subtitle }}</p>
+        </header>
+        <div :class="layout === 'list' ? 'list' : 'grid'">
+          <MissionCard v-for="c in section.cards" :key="c.mission.id" :layout="layout" v-bind="cardProps(c)" />
+          <MissionCard
+            v-for="m in section.upcoming"
+            :key="m.id"
+            :layout="layout"
+            :title="m.title"
+            :base-points="m.base_points"
+            :answer-types="m.answer_types"
+            status="todo"
+            :locked-label="lockedLabel(m)"
+          />
+        </div>
+      </section>
+    </template>
+
     <p v-else-if="!visible.length" class="muted">
       {{ filter === 'todo' ? 'Plus aucune mission à faire. Bravo !' : 'Aucune mission validée pour l’instant.' }}
     </p>
 
     <div v-else :class="layout === 'list' ? 'list' : 'grid'">
-      <MissionCard
-        :layout="layout"
-        v-for="{ mission, progress } in visible"
-        :key="mission.id"
-        :to="`/j/${game.code}/missions/${mission.id}`"
-        :title="mission.title"
-        :base-points="mission.base_points"
-        :answer-types="mission.answer_types"
-        :status="progress.status"
-        :image-url="assetUrl(mission.image_path)"
-        :has-bonus="!!mission.bonus_label"
-        :validated-count="progress.validatedCount"
-        :max-validations="mission.max_validations"
-        :last-refused="progress.lastRefused"
-      />
+      <MissionCard v-for="c in visible" :key="c.mission.id" :layout="layout" v-bind="cardProps(c)" />
     </div>
 
     <PlayerTabBar :code="game.code" />
@@ -208,6 +336,66 @@ const filters: { value: Filter; label: string }[] = [
   border-color: var(--color-primary);
   background: var(--color-primary);
   color: var(--color-on-primary);
+}
+
+.session-notice {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  padding: var(--space-3) var(--space-4);
+  border-radius: var(--radius-md);
+  background: var(--status-validated-bg);
+  color: var(--status-validated-fg);
+  font-weight: 700;
+}
+
+.session-notice__close {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: var(--tap-min);
+  height: var(--tap-min);
+  margin: calc(-1 * var(--space-2));
+  border: none;
+  background: none;
+  color: inherit;
+}
+
+.session {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.session__head {
+  display: flex;
+  flex-direction: column;
+  padding-left: var(--space-3);
+  border-left: 4px solid var(--color-border);
+}
+
+.session--open .session__head {
+  border-left-color: var(--color-primary);
+}
+
+.session--closed .session__head {
+  opacity: 0.7;
+}
+
+.session__title {
+  font-size: 1.375rem;
+  font-weight: 800;
+}
+
+.session__subtitle {
+  color: var(--color-text-muted);
+  font-size: 0.9375rem;
+  font-weight: 600;
+}
+
+.session--open .session__subtitle {
+  color: var(--color-primary);
 }
 
 .grid {

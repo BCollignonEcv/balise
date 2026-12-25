@@ -50,6 +50,8 @@ export interface SubmitProgress {
 const SUBMIT_ERRORS: Record<string, string> = {
   deadline_passed: 'La date limite est dépassée : ta réponse n’a pas été prise en compte.',
   not_started: 'Le jeu n’a pas encore commencé.',
+  session_not_open: 'Cette mission n’est pas encore ouverte pour ton équipe (session pas commencée ou mission clé non validée).',
+  session_closed: 'La session de cette mission est terminée : ta réponse n’a pas été prise en compte.',
   max_reached: 'Cette mission a déjà atteint son nombre maximum de validations (ou une réponse est déjà en attente).',
   empty_answer: 'Ajoute au moins une réponse avant d’envoyer.',
   type_not_allowed: 'Ce type de réponse n’est pas accepté pour cette mission.',

@@ -9,6 +9,8 @@ export interface Mission {
   position: number
   title: string
   description: string
+  /** Règles supplémentaires ou complément d'information, affichés aux équipes. */
+  notes: string
   image_path: string | null
   base_points: number
   /** Types acceptés : l'équipe envoie au moins l'un d'eux. */
@@ -18,8 +20,28 @@ export interface Mission {
   bonus_label: string | null
   bonus_points: number | null
   bonus_max: number | null
+  /** Session de la mission (partie splitée) ; null = disponible pendant toute la partie. */
+  session_id: string | null
+  /**
+   * Mission clé de sa session : disponible pendant toute la partie ; les autres missions
+   * de la session ne s'ouvrent pour une équipe qu'une fois celle-ci validée.
+   */
+  is_key: boolean
   created_at: string
   updated_at: string
+}
+
+/** Aperçu d'une mission dont la session n'a pas commencé (RPC get_upcoming_missions). */
+export type UpcomingMission = Pick<Mission, 'id' | 'session_id' | 'position' | 'title' | 'base_points' | 'answer_types'>
+
+/** Session d'une partie splitée : fenêtre comptée en minutes après le début du jeu. */
+export interface GameSession {
+  id: string
+  game_id: string
+  label: string
+  start_offset_min: number
+  end_offset_min: number
+  created_at: string
 }
 
 /** Réponse attendue (admin uniquement). */
@@ -33,10 +55,14 @@ export interface MissionSecret {
 
 export type GameStatus = 'draft' | 'live' | 'finished'
 
+/** classic : toutes les missions dès le départ · split : missions groupées en sessions horaires. */
+export type GameMode = 'classic' | 'split'
+
 export interface Game {
   id: string
   code: string
   name: string
+  mode: GameMode
   starts_at: string | null
   deadline_at: string
   status: GameStatus
@@ -120,7 +146,7 @@ export interface ScoreAdjustment {
 }
 
 /** Partie telle que visible par un participant (RPC get_join_info). */
-export type PublicGame = Pick<Game, 'id' | 'code' | 'name' | 'status' | 'starts_at' | 'deadline_at' | 'theme' | 'custom_css'>
+export type PublicGame = Pick<Game, 'id' | 'code' | 'name' | 'mode' | 'status' | 'starts_at' | 'deadline_at' | 'theme' | 'custom_css'>
 
 export interface JoinParticipant {
   id: string
@@ -147,6 +173,7 @@ export type JoinInfo =
 export interface GameFormValues {
   name: string
   code: string | null
+  mode: GameMode
   starts_at: string | null
   deadline_at: string
   status: GameStatus
@@ -156,4 +183,9 @@ export const GAME_STATUS_LABELS: Record<GameStatus, string> = {
   draft: 'Brouillon',
   live: 'En cours',
   finished: 'Terminée',
+}
+
+export const GAME_MODE_LABELS: Record<GameMode, string> = {
+  classic: 'Classique',
+  split: 'Splitée',
 }

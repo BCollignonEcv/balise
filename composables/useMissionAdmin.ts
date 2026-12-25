@@ -3,8 +3,11 @@ import type { Mission, MissionSecret, ValidationMode } from '~/types/database'
 
 /** Valeurs du formulaire de mission (mission + réponse attendue). */
 export interface MissionFormValues {
+  session_id: string | null
+  is_key: boolean
   title: string
   description: string
+  notes: string
   base_points: number
   answer_types: AnswerType[]
   validation_mode: ValidationMode

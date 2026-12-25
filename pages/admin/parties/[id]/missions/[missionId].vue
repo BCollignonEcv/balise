@@ -10,6 +10,7 @@ const supabase = useAdminSupabase()
 const gameId = route.params.id as string
 const missionId = route.params.missionId as string
 const { save, remove } = useMissionAdmin(gameId)
+const { sessions, load: loadSessions } = useMissionFormSessions(gameId)
 
 const mission = ref<Mission | null>(null)
 const secret = ref<MissionSecret | null>(null)
@@ -25,11 +26,13 @@ useHead(() => ({ title: `${mission.value?.title ?? 'Mission'} · Admin Balise` }
 const listUrl = `/admin/parties/${gameId}/missions`
 
 async function load() {
-  const [missionRes, secretRes] = await Promise.all([
+  const [missionRes, secretRes, sessionsError] = await Promise.all([
     supabase.from('missions').select('*').eq('id', missionId).eq('game_id', gameId).maybeSingle(),
     supabase.from('mission_secrets').select('*').eq('mission_id', missionId).maybeSingle(),
+    loadSessions().then(() => null, (e: unknown) => e),
   ])
-  if (missionRes.error || secretRes.error) loadError.value = friendlyError(missionRes.error ?? secretRes.error)
+  if (sessionsError) loadError.value = friendlyError(sessionsError)
+  else if (missionRes.error || secretRes.error) loadError.value = friendlyError(missionRes.error ?? secretRes.error)
   else if (!missionRes.data) loadError.value = 'Mission introuvable.'
   else {
     mission.value = missionRes.data as Mission
@@ -83,6 +86,7 @@ onMounted(load)
       <AdminMissionForm
         :mission="mission"
         :secret="secret"
+        :sessions="sessions"
         submit-label="Enregistrer"
         :saving="saving"
         :error="error"
