@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { ChevronLeft, ChevronRight } from '@lucide/vue'
 
-definePageMeta({ layout: 'admin' })
+definePageMeta({ layout: 'partie' })
 
 const route = useRoute()
 const router = useRouter()
@@ -94,7 +94,7 @@ const filters: { value: Filter; label: string }[] = [
     <AdminTopBar
       :title="game?.name ?? 'Validation'"
       :subtitle="subtitle"
-      :back="{ to: `/admin/parties/${gameId}/soumissions`, label: 'Toutes les soumissions' }"
+      :back="{ to: `/admin/parties/${gameId}/soumissions`, label: 'Toutes les réponses' }"
     >
       <template v-if="game" #aside>
         <AdminGameStatusPill :status="game.status" />
@@ -136,13 +136,8 @@ const filters: { value: Filter; label: string }[] = [
         </NuxtLink>
       </div>
 
-      <AdminTeamScorePanel
-        :score="scoreOf(team.id)"
-        :adjustments="adjustments.filter(a => a.team_id === team!.id)"
-        :add="(points, reason) => addAdjustment(team!.id, points, reason)"
-        :remove="deleteAdjustment"
-      />
-
+      <div class="split">
+      <div class="split__main">
       <div class="filters" role="tablist" aria-label="Filtrer les réponses">
         <button
           v-for="f in filters"
@@ -162,6 +157,7 @@ const filters: { value: Filter; label: string }[] = [
         {{ filter === 'pending' ? 'Tout est traité pour cette équipe.' : 'Aucune réponse.' }}
       </p>
 
+      <div class="deck">
       <AdminSubmissionCard
         v-for="s in visible"
         :key="s.id"
@@ -171,11 +167,21 @@ const filters: { value: Filter; label: string }[] = [
         :review="review"
         :remove="deleteSubmission"
       />
+      </div>
 
       <AppButton v-if="filter === 'pending' && !counts.pending && nextPendingTeam" variant="dark" block @click="router.replace(`/admin/parties/${gameId}/validation/${nextPendingTeam.id}`)">
         Équipe suivante à traiter : {{ nextPendingTeam.name }} <ChevronRight :size="18" aria-hidden="true" />
       </AppButton>
 
+      </div>
+
+      <aside class="split__side" aria-label="Score et missions sans réponse">
+      <AdminTeamScorePanel
+        :score="scoreOf(team.id)"
+        :adjustments="adjustments.filter(a => a.team_id === team!.id)"
+        :add="(points, reason) => addAdjustment(team!.id, points, reason)"
+        :remove="deleteAdjustment"
+      />
       <section v-if="missionsWithoutAnswer.length" class="panel">
         <h2 class="panel__title">Missions sans réponse · {{ missionsWithoutAnswer.length }}</h2>
         <ul class="no-answer">
@@ -185,6 +191,8 @@ const filters: { value: Filter; label: string }[] = [
           </li>
         </ul>
       </section>
+      </aside>
+      </div>
     </template>
   </div>
 </template>
@@ -194,9 +202,18 @@ const filters: { value: Filter; label: string }[] = [
   display: flex;
   flex-direction: column;
   gap: var(--space-4);
-  max-width: 760px;
-  margin: 0 auto;
   padding: 0 var(--space-4) var(--space-8);
+}
+
+/* Écran étroit : score au-dessus des réponses, missions sans réponse en dessous */
+@media (max-width: 1159px) {
+  .page .split__side {
+    display: contents;
+  }
+
+  .split__side > :first-child {
+    order: -1;
+  }
 }
 
 .empty {
@@ -257,7 +274,7 @@ const filters: { value: Filter; label: string }[] = [
 }
 
 .switcher__pending.is-zero {
-  color: var(--admin-live-fg);
+  color: var(--admin-ok);
 }
 
 .team-chips {

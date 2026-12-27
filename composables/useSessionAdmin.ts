@@ -12,7 +12,7 @@ export function validateSession(values: SessionFormValues): string | null {
   return null
 }
 
-/** Sessions d'une partie splitée (admin). */
+/** Sessions d'une partie (admin). */
 export function useSessionAdmin(gameId: string) {
   const supabase = useAdminSupabase()
 
@@ -42,18 +42,14 @@ export function useSessionAdmin(gameId: string) {
 }
 
 /**
- * Sessions proposées dans le formulaire de mission : uniquement en partie splitée
- * (liste vide en partie classique, le champ est alors masqué).
+ * Sessions proposées dans le formulaire de mission (aucune : le champ est masqué).
  */
 export function useMissionFormSessions(gameId: string) {
-  const supabase = useAdminSupabase()
   const { list } = useSessionAdmin(gameId)
   const sessions = ref<GameSession[]>([])
 
   async function load() {
-    const { data, error } = await supabase.from('games').select('mode').eq('id', gameId).maybeSingle()
-    if (error) throw error
-    sessions.value = data?.mode === 'split' ? await list() : []
+    sessions.value = await list()
   }
 
   return { sessions, load }

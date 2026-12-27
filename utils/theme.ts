@@ -100,12 +100,12 @@ export function tokensToCssVars(tokens: ThemeTokens): Record<string, string> {
   return vars
 }
 
-/** Bloc `:root { … }` du thème par défaut. */
-export function defaultTokensCss(): string {
+/** Bloc `:root { … }` du thème par défaut (ou un autre sélecteur). */
+export function defaultTokensCss(selector = ':root'): string {
   const body = Object.entries(tokensToCssVars(DEFAULT_TOKENS))
     .map(([k, v]) => `${k}:${v};`)
     .join('')
-  return `:root{${body}}`
+  return `${selector}{${body}}`
 }
 
 /**

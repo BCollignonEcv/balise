@@ -1,8 +1,8 @@
 <script setup lang="ts">
-import { Pencil, RotateCcw, Trash2, UserPlus } from '@lucide/vue'
+import { GripVertical, Pencil, RotateCcw, Trash2 } from '@lucide/vue'
 import type { Game, Participant, Team } from '~/types/database'
 
-definePageMeta({ layout: 'admin' })
+definePageMeta({ layout: 'partie' })
 
 const route = useRoute()
 const supabase = useAdminSupabase()
@@ -23,6 +23,8 @@ onMounted(async () => {
 useHead(() => ({ title: `Équipes · ${game.value?.name ?? 'Partie'} · Admin Balise` }))
 
 const claimedCount = computed(() => participants.value.filter(p => p.claimed_by).length)
+
+const unplaced = computed(() => membersOf(null).length)
 
 /* ---- Équipes ---- */
 const newTeam = reactive({ name: '', color: TEAM_COLORS[0]! })
@@ -61,13 +63,10 @@ async function removeTeam(team: Team) {
 
 /* ---- Participants ---- */
 const newNames = ref('')
+/** Sans équipe par défaut : les joueurs se glissent ensuite dans leur équipe. */
 const newNamesTeam = ref<string | null>(null)
 const addingParticipants = ref(false)
 const addFeedback = ref<string | null>(null)
-
-watch(teams, (list) => {
-  if (!newNamesTeam.value && list.length) newNamesTeam.value = list[0]!.id
-}, { immediate: true })
 
 async function submitParticipants() {
   addFeedback.value = null
@@ -89,14 +88,40 @@ function membersOf(teamId: string | null) {
 
 const groups = computed(() => {
   const list = teams.value.map(team => ({ key: team.id, team, members: membersOf(team.id) }))
-  const orphans = membersOf(null)
-  return orphans.length ? [...list, { key: 'none', team: null, members: orphans }] : list
+  // Toujours affichée : on y dépose un joueur pour le retirer de son équipe.
+  return [...list, { key: 'none', team: null, members: membersOf(null) }]
 })
 
-function onAssign(participant: Participant, event: Event) {
-  const value = (event.target as HTMLSelectElement).value
-  assignTeam(participant, value || null)
+/* ---- Changer d'équipe (souris, doigt ou clavier) ---- */
+/** Annonce pour les lecteurs d'écran. */
+const announcement = ref('')
+
+async function moveTo(participantId: string, groupKey: string) {
+  const participant = participants.value.find(p => p.id === participantId)
+  const teamId = groupKey === 'none' ? null : groupKey
+  if (!participant || participant.team_id === teamId) return
+  if (await assignTeam(participant, teamId)) {
+    announcement.value = `${participant.name} : ${teams.value.find(t => t.id === teamId)?.name ?? 'sans équipe'}`
+  }
 }
+
+/** Flèches sur la poignée : équipe précédente ou suivante. */
+async function onKey(event: KeyboardEvent, participant: Participant, groupKey: string) {
+  const delta = event.key === 'ArrowLeft' ? -1 : event.key === 'ArrowRight' ? 1 : 0
+  const target = groups.value[groups.value.findIndex(g => g.key === groupKey) + delta]
+  if (!delta || !target) return
+  event.preventDefault()
+  await moveTo(participant.id, target.key)
+  await nextTick()
+  document.getElementById(`poignee-${participant.id}`)?.focus()
+}
+
+useDragLists({
+  item: '.person',
+  list: '.people',
+  sort: false, // les joueurs restent rangés par ordre alphabétique
+  onMove: moveTo,
+})
 
 function rename(participant: Participant) {
   const name = window.prompt('Nouveau nom', participant.name)
@@ -113,124 +138,123 @@ function remove(participant: Participant) {
   if (window.confirm(`Supprimer « ${participant.name} » de la partie ?`)) deleteParticipant(participant)
 }
 
-const initial = (name: string) => name.trim().charAt(0).toUpperCase()
+const plural = (n: number, word: string) => `${n} ${word}${n > 1 ? 's' : ''}`
 </script>
 
 <template>
   <div class="page">
-    <AdminTopBar
-      title="Équipes et participants"
-      :subtitle="game?.name"
-      :back="{ to: `/admin/parties/${gameId}`, label: game?.name ?? 'Partie' }"
-    />
+    <AdminTopBar title="Équipes" :subtitle="loading ? undefined : `${plural(teams.length, 'équipe')}, ${plural(participants.length, 'joueur')}, ${plural(claimedCount, 'connecté')}`" />
 
     <p v-if="error" class="form-error" role="alert">{{ error }}</p>
     <p v-if="loading" class="empty">Chargement…</p>
 
     <template v-else>
-      <p class="summary">
-        {{ teams.length }} équipe{{ teams.length > 1 ? 's' : '' }} ·
-        {{ participants.length }} participant{{ participants.length > 1 ? 's' : '' }} ·
-        <strong>{{ claimedCount }} connecté{{ claimedCount > 1 ? 's' : '' }}</strong>
+      <div class="split">
+      <div class="split__main">
+      <p v-if="unplaced" class="alert">
+        {{ plural(unplaced, 'joueur') }} sans équipe : {{ unplaced > 1 ? 'leurs noms n’apparaissent' : 'son nom n’apparaît' }}
+        pas dans la liste de choix tant qu’{{ unplaced > 1 ? 'ils n’ont' : 'il n’a' }} pas d’équipe.
       </p>
+      <p v-if="!teams.length" class="empty">Aucune équipe pour l’instant.</p>
+      <p class="visually-hidden" role="status">{{ announcement }}</p>
 
-      <!-- Équipes -->
-      <section class="panel">
-        <h2 class="panel__title">Équipes</h2>
-
-        <ul v-if="teams.length" class="teams">
-          <li v-for="team in teams" :key="team.id" class="team">
-            <template v-if="editing?.id === team.id">
-              <div class="team__edit">
-                <input v-model="editing.name" class="input" type="text" aria-label="Nom de l’équipe" @keydown.enter.prevent="saveEdit(team)">
-                <AdminColorPicker v-model="editing.color" :colors="TEAM_COLORS" />
-                <div class="row">
-                  <AppButton variant="secondary" @click="saveEdit(team)">Enregistrer</AppButton>
-                  <AppButton variant="outline" @click="editing = null">Annuler</AppButton>
-                  <AppButton variant="danger" class="push" @click="removeTeam(team)">
-                    <Trash2 :size="16" aria-hidden="true" /> Supprimer
-                  </AppButton>
-                </div>
-              </div>
-            </template>
-            <template v-else>
-              <span class="dot" :style="{ background: team.color }" />
-              <span class="team__name">{{ team.name }}</span>
-              <span class="muted">{{ membersOf(team.id).length }} membre{{ membersOf(team.id).length > 1 ? 's' : '' }}</span>
-              <button type="button" class="icon-btn" :aria-label="`Modifier ${team.name}`" @click="startEdit(team)">
-                <Pencil :size="16" aria-hidden="true" />
-              </button>
-            </template>
-          </li>
-        </ul>
-
-        <form class="add-team" @submit.prevent="submitTeam">
-          <input v-model="newTeam.name" class="input" type="text" placeholder="Nom de la nouvelle équipe" aria-label="Nom de la nouvelle équipe">
-          <AdminColorPicker v-model="newTeam.color" :colors="TEAM_COLORS" />
-          <AppButton type="submit" variant="secondary" :disabled="!newTeam.name.trim()" :loading="addingTeam">
-            Ajouter l’équipe
-          </AppButton>
-        </form>
-      </section>
-
-      <!-- Ajout de participants -->
-      <section class="panel">
-        <h2 class="panel__title">Ajouter des participants</h2>
-        <form class="add-participants" @submit.prevent="submitParticipants">
-          <div class="field">
-            <label class="field__label" for="new-names">Noms</label>
-            <textarea id="new-names" v-model="newNames" class="input" rows="4" placeholder="Un nom par ligne&#10;Camille&#10;Hugo" />
-            <span class="field__hint">Un nom par ligne (ou séparés par des virgules). Les doublons sont ignorés.</span>
-          </div>
-          <div class="field">
-            <label class="field__label" for="new-names-team">Équipe</label>
-            <select id="new-names-team" v-model="newNamesTeam" class="input">
-              <option :value="null">Sans équipe</option>
-              <option v-for="team in teams" :key="team.id" :value="team.id">{{ team.name }}</option>
-            </select>
-          </div>
-          <AppButton type="submit" variant="secondary" :disabled="!newNames.trim()" :loading="addingParticipants">
-            <UserPlus :size="16" aria-hidden="true" /> Ajouter
-          </AppButton>
-          <p v-if="addFeedback" class="feedback" role="status">{{ addFeedback }}</p>
-        </form>
-      </section>
-
-      <!-- Participants par équipe -->
-      <p v-if="!participants.length" class="empty">Aucun participant pour l’instant.</p>
-
-      <section v-for="group in groups" :key="group.key" class="panel">
-        <h2 class="panel__title group-title">
-          <span v-if="group.team" class="dot" :style="{ background: group.team.color }" />
-          {{ group.team?.name ?? 'Sans équipe' }}
-          <span class="muted">· {{ group.members.length }}</span>
-        </h2>
-        <p v-if="!group.team" class="field__hint">Ces participants n’apparaissent pas dans la liste de choix tant qu’ils n’ont pas d’équipe.</p>
-        <p v-if="!group.members.length" class="muted">Aucun membre.</p>
-
-        <ul class="people">
-          <li v-for="p in group.members" :key="p.id" class="person">
-            <span class="avatar" :style="{ background: group.team?.color ?? 'var(--status-todo-fg)' }">{{ initial(p.name) }}</span>
-            <div class="person__text">
-              <button type="button" class="person__name" :title="`Renommer ${p.name}`" @click="rename(p)">{{ p.name }}</button>
-              <span v-if="p.claimed_by" class="state state--taken">Sélectionné · {{ formatDateTime(p.claimed_at) }}</span>
-              <span v-else class="state">Disponible</span>
+      <!-- Une carte par équipe -->
+      <div class="deck">
+        <section v-for="group in groups" :key="group.key" class="panel">
+          <div v-if="group.team && editing?.id === group.team.id" class="edit">
+            <div class="field">
+              <label class="field__label" for="team-name">Nom de l’équipe</label>
+              <input id="team-name" v-model="editing.name" class="input" type="text" @keydown.enter.prevent="saveEdit(group.team)">
             </div>
-            <div class="person__actions">
-              <select class="input input--compact" :value="p.team_id ?? ''" :aria-label="`Équipe de ${p.name}`" @change="onAssign(p, $event)">
-                <option value="">Sans équipe</option>
-                <option v-for="team in teams" :key="team.id" :value="team.id">{{ team.name }}</option>
-              </select>
-              <button v-if="p.claimed_by" type="button" class="icon-btn" :aria-label="`Réinitialiser ${p.name}`" title="Réinitialiser" @click="reset(p)">
+            <AdminColorPicker v-model="editing.color" :colors="TEAM_COLORS" />
+            <div class="row">
+              <AppButton variant="dark" @click="saveEdit(group.team)">Enregistrer</AppButton>
+              <AppButton variant="outline" @click="editing = null">Annuler</AppButton>
+              <AppButton variant="danger" @click="removeTeam(group.team)">
+                <Trash2 :size="16" aria-hidden="true" /> Supprimer
+              </AppButton>
+            </div>
+          </div>
+          <div v-else class="panel__head">
+            <h2 class="panel__title group-title">
+              <span v-if="group.team" class="dot" :style="{ background: group.team.color }" />
+              <span class="group-title__name">{{ group.team?.name ?? 'Sans équipe' }}</span>
+            </h2>
+            <span class="muted">{{ plural(group.members.length, 'joueur') }}</span>
+            <button v-if="group.team" type="button" class="icon-btn" :aria-label="`Modifier ${group.team.name}`" title="Modifier" @click="startEdit(group.team)">
+              <Pencil :size="16" aria-hidden="true" />
+            </button>
+          </div>
+
+          <ul class="people" :class="{ 'is-empty': !group.members.length }" :data-key="group.key" :data-empty="group.team ? 'Aucun joueur' : 'Dépose ici un joueur à retirer de son équipe'">
+            <li v-for="p in group.members" :key="p.id" class="person" :data-id="p.id">
+              <button
+                :id="`poignee-${p.id}`"
+                type="button"
+                class="drag-handle"
+                :aria-label="`Déplacer ${p.name} : flèches gauche et droite pour changer d’équipe`"
+                title="Glisser vers une autre équipe"
+                @keydown="onKey($event, p, group.key)"
+              >
+                <GripVertical :size="18" aria-hidden="true" />
+              </button>
+              <div class="person__text">
+                <button type="button" class="person__name" :title="`Renommer ${p.name}`" @click="rename(p)">{{ p.name }}</button>
+                <span class="state" :title="p.claimed_by ? `Depuis ${formatDateTime(p.claimed_at)}` : undefined">{{ p.claimed_by ? 'Connecté' : 'Pas encore connecté' }}</span>
+              </div>
+              <button type="button" class="icon-btn" :class="{ 'is-hidden': !p.claimed_by }" :disabled="!p.claimed_by" :aria-label="`Libérer le nom ${p.name}`" title="Libérer ce nom" @click="reset(p)">
                 <RotateCcw :size="16" aria-hidden="true" />
               </button>
               <button type="button" class="icon-btn icon-btn--danger" :aria-label="`Supprimer ${p.name}`" title="Supprimer" @click="remove(p)">
                 <Trash2 :size="16" aria-hidden="true" />
               </button>
+            </li>
+          </ul>
+        </section>
+      </div>
+      </div>
+
+      <aside class="split__side" aria-label="Ajouts">
+      <!-- Ajout de joueurs -->
+      <section class="panel side-card">
+        <h2 class="panel__title">Ajouter des joueurs</h2>
+        <form class="add" @submit.prevent="submitParticipants">
+          <div class="field add__names">
+            <label class="field__label" for="new-names">Noms</label>
+            <textarea id="new-names" v-model="newNames" class="input" rows="4" placeholder="Camille&#10;Hugo" />
+            <span class="field__hint">Un nom par ligne (ou séparés par des virgules). Les doublons sont ignorés.</span>
+          </div>
+          <div class="add__team">
+            <div class="field">
+              <label class="field__label" for="new-names-team">Équipe</label>
+              <select id="new-names-team" v-model="newNamesTeam" class="input">
+                <option :value="null">Sans équipe</option>
+                <option v-for="team in teams" :key="team.id" :value="team.id">{{ team.name }}</option>
+              </select>
             </div>
-          </li>
-        </ul>
+            <AppButton type="submit" variant="dark" block :disabled="!newNames.trim()" :loading="addingParticipants">Ajouter</AppButton>
+          </div>
+        </form>
+        <p v-if="addFeedback" class="feedback" role="status">{{ addFeedback }}</p>
       </section>
+
+      <!-- Ajout d'une équipe -->
+      <section class="panel side-card">
+        <h2 class="panel__title">Ajouter une équipe</h2>
+        <form class="add" @submit.prevent="submitTeam">
+          <div class="field add__name">
+            <label class="field__label" for="new-team">Nom</label>
+            <input id="new-team" v-model="newTeam.name" class="input" type="text">
+          </div>
+          <div class="field">
+            <span class="field__label">Couleur</span>
+            <div class="add__colors"><AdminColorPicker v-model="newTeam.color" :colors="TEAM_COLORS" /></div>
+          </div>
+          <AppButton type="submit" variant="dark" block :disabled="!newTeam.name.trim()" :loading="addingTeam">Ajouter l’équipe</AppButton>
+        </form>
+      </section>
+      </aside>
+      </div>
     </template>
   </div>
 </template>
@@ -239,10 +263,8 @@ const initial = (name: string) => name.trim().charAt(0).toUpperCase()
 .page {
   display: flex;
   flex-direction: column;
-  gap: var(--space-4);
-  max-width: 760px;
-  margin: 0 auto;
-  padding: 0 var(--space-4) var(--space-8);
+  gap: 18px;
+  padding: 0 var(--space-4) var(--space-4);
 }
 
 .empty {
@@ -251,41 +273,37 @@ const initial = (name: string) => name.trim().charAt(0).toUpperCase()
   text-align: center;
 }
 
-.summary {
-  color: var(--color-text-muted);
-  font-size: 0.9375rem;
-}
-
-.summary strong {
-  color: var(--admin-live-fg);
-}
-
 .panel {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-3);
-  padding: var(--space-5) var(--space-4);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-lg);
+  min-width: 0;
+  padding: 16px 20px;
   background: var(--color-surface);
 }
 
-.panel__title {
-  font-family: var(--font-body);
-  font-size: 1.125rem;
-  font-weight: 700;
+.panel__head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: var(--tap-min);
+}
+
+.panel__head .panel__title {
+  flex: 1;
+  min-width: 0;
 }
 
 .group-title {
   display: flex;
   align-items: center;
-  gap: var(--space-2);
+  gap: 10px;
+}
+
+.group-title__name {
+  overflow-wrap: anywhere;
 }
 
 .muted {
   color: var(--color-text-muted);
-  font-size: 0.875rem;
-  font-weight: 400;
+  font-size: 0.9375rem;
 }
 
 .dot {
@@ -301,96 +319,66 @@ const initial = (name: string) => name.trim().charAt(0).toUpperCase()
   gap: var(--space-2);
 }
 
-.push {
-  margin-left: auto;
+.edit {
+  display: grid;
+  gap: var(--space-3);
+  padding-bottom: var(--space-3);
 }
 
-.teams,
+.add,
+.add__team {
+  display: grid;
+  gap: var(--space-3);
+}
+
+.feedback {
+  font-weight: 600;
+}
+
+.alert {
+  padding: var(--space-3) var(--space-4);
+  border-radius: var(--radius-md);
+  background: var(--status-pending-bg);
+  color: var(--status-pending-fg);
+}
+
 .people {
-  display: flex;
-  flex-direction: column;
   margin: 0;
   padding: 0;
   list-style: none;
 }
 
-.team {
-  display: flex;
-  align-items: center;
-  gap: var(--space-3);
-  min-height: 52px;
-  border-bottom: 1px solid var(--color-border);
-}
-
-.team__name {
-  flex: 1;
-  font-weight: 600;
-}
-
-.team__edit {
-  display: flex;
-  flex: 1;
-  flex-direction: column;
-  gap: var(--space-3);
-  padding: var(--space-3) 0;
-}
-
-.add-team,
-.add-participants {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-3);
-  padding-top: var(--space-2);
-}
-
-.feedback {
-  color: var(--admin-live-fg);
-  font-weight: 600;
-}
-
-.icon-btn {
-  display: grid;
-  flex: none;
-  place-items: center;
-  width: 40px;
-  height: 40px;
-  border: 1px solid var(--color-border);
+/* Une équipe vide reste une cible pour déposer un joueur */
+.people.is-empty {
+  position: relative;
+  min-height: 56px;
+  margin-bottom: 6px;
+  border: 1px dashed var(--control-border);
   border-radius: var(--radius-md);
-  background: var(--color-surface);
-  color: var(--color-text);
 }
 
-.icon-btn--danger {
-  color: var(--status-refused-fg);
+.people.is-empty::after {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  color: var(--color-text-muted);
+  content: attr(data-empty);
+  font-size: 0.875rem;
+  pointer-events: none;
 }
 
 .person {
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
-  gap: var(--space-3);
-  padding: var(--space-3) 0;
-  border-bottom: 1px solid var(--color-border);
-}
-
-.person:last-child {
-  border-bottom: none;
-}
-
-.avatar {
-  display: grid;
-  flex: none;
-  place-items: center;
-  width: 40px;
-  height: 40px;
-  border-radius: 50%;
-  color: var(--color-on-secondary);
-  font-weight: 700;
+  gap: 2px;
+  min-height: 56px;
+  border-top: 1px solid var(--color-border);
 }
 
 .person__text {
   display: flex;
-  flex: 1 1 120px;
+  flex: 1;
   flex-direction: column;
   min-width: 0;
 }
@@ -399,8 +387,14 @@ const initial = (name: string) => name.trim().charAt(0).toUpperCase()
   padding: 0;
   border: none;
   background: none;
+  color: inherit;
   font-weight: 600;
+  overflow-wrap: anywhere;
   text-align: left;
+}
+
+.person__name:hover {
+  text-decoration: underline;
 }
 
 .state {
@@ -408,23 +402,28 @@ const initial = (name: string) => name.trim().charAt(0).toUpperCase()
   font-size: 0.8125rem;
 }
 
-.state--taken {
-  color: var(--admin-live-fg);
-  font-weight: 600;
+.icon-btn {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 40px;
+  height: var(--tap-min);
+  border: none;
+  border-radius: var(--radius-md);
+  background: none;
+  color: var(--color-text);
 }
 
-.person__actions {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  margin-left: auto;
+.icon-btn:hover {
+  background: var(--admin-bg);
 }
 
-.input--compact {
-  width: auto;
-  max-width: 160px;
-  min-height: 40px;
-  padding: 0 var(--space-2);
-  font-size: 0.9375rem;
+.icon-btn--danger {
+  color: var(--status-refused-fg);
+}
+
+/* Garde les boutons alignés d'une ligne à l'autre */
+.is-hidden {
+  visibility: hidden;
 }
 </style>

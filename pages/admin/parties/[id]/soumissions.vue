@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { ChevronRight } from '@lucide/vue'
 
-definePageMeta({ layout: 'admin' })
+definePageMeta({ layout: 'partie' })
 
 const route = useRoute()
 const gameId = route.params.id as string
@@ -12,12 +12,12 @@ const {
   review, deleteSubmission,
 } = useAdminReview(gameId)
 
-useHead(() => ({ title: `Soumissions · ${game.value?.name ?? 'Partie'} · Admin Balise` }))
+useHead(() => ({ title: `Réponses · ${game.value?.name ?? 'Partie'} · Admin Balise` }))
 
 type StatusFilter = 'pending' | 'validated' | 'refused' | 'all'
 const status = ref<StatusFilter>('pending')
 const teamFilter = ref<string>('')
-const missionFilter = ref<string>('')
+const missionFilter = ref<string>(typeof route.query.mission === 'string' ? route.query.mission : '')
 
 const visible = computed(() =>
   submissions.value.filter((s) => {
@@ -40,15 +40,56 @@ const statusOptions: { value: StatusFilter; label: string }[] = [
 <template>
   <div class="page">
     <AdminTopBar
-      title="Soumissions"
+      title="Réponses"
       :subtitle="game ? `${game.name} · en direct` : undefined"
-      :back="{ to: `/admin/parties/${gameId}`, label: game?.name ?? 'Partie' }"
+      :back="{ to: `/admin/parties/${gameId}`, label: 'Partie', phone: true }"
     />
 
     <p v-if="error" class="form-error" role="alert">{{ error }}</p>
     <p v-if="loading" class="empty">Chargement…</p>
 
     <template v-else>
+      <div class="split">
+      <div class="split__main">
+      <p class="muted">{{ visible.length }} réponse{{ visible.length > 1 ? 's' : '' }}</p>
+
+      <p v-if="!visible.length" class="empty">
+        {{ status === 'pending' ? 'Rien à traiter pour le moment.' : 'Aucune réponse ne correspond à ces filtres.' }}
+      </p>
+
+      <div class="deck">
+      <AdminSubmissionCard
+        v-for="s in visible"
+        :key="s.id"
+        :submission="s"
+        :mission="missionById.get(s.mission_id)!"
+        :max-validations="maxValidationsFor(s)"
+        :team="teamById.get(s.team_id)"
+        :review="review"
+        :remove="deleteSubmission"
+      />
+      </div>
+      </div>
+
+      <aside class="split__side" aria-label="Filtres et équipes">
+      <section class="panel">
+        <h2 class="panel__title">Afficher</h2>
+      <div class="filters">
+        <select v-model="status" class="input" aria-label="Statut">
+          <option v-for="o in statusOptions" :key="o.value" :value="o.value">
+            {{ o.label }}<template v-if="o.value === 'pending'"> ({{ pendingCount() }})</template>
+          </option>
+        </select>
+        <select v-model="teamFilter" class="input" aria-label="Équipe">
+          <option value="">Toutes les équipes</option>
+          <option v-for="t in teams" :key="t.id" :value="t.id">{{ t.name }}</option>
+        </select>
+        <select v-model="missionFilter" class="input" aria-label="Mission">
+          <option value="">Toutes les missions</option>
+          <option v-for="m in missions" :key="m.id" :value="m.id">{{ m.title }}</option>
+        </select>
+      </div>
+      </section>
       <!-- Validation par équipe -->
       <section class="panel">
         <h2 class="panel__title">Validation par équipe</h2>
@@ -67,40 +108,8 @@ const statusOptions: { value: StatusFilter; label: string }[] = [
           </li>
         </ul>
       </section>
-
-      <!-- Filtres -->
-      <div class="filters">
-        <select v-model="status" class="input" aria-label="Statut">
-          <option v-for="o in statusOptions" :key="o.value" :value="o.value">
-            {{ o.label }}<template v-if="o.value === 'pending'"> ({{ pendingCount() }})</template>
-          </option>
-        </select>
-        <select v-model="teamFilter" class="input" aria-label="Équipe">
-          <option value="">Toutes les équipes</option>
-          <option v-for="t in teams" :key="t.id" :value="t.id">{{ t.name }}</option>
-        </select>
-        <select v-model="missionFilter" class="input" aria-label="Mission">
-          <option value="">Toutes les missions</option>
-          <option v-for="m in missions" :key="m.id" :value="m.id">{{ m.title }}</option>
-        </select>
+      </aside>
       </div>
-
-      <p class="muted">{{ visible.length }} réponse{{ visible.length > 1 ? 's' : '' }}</p>
-
-      <p v-if="!visible.length" class="empty">
-        {{ status === 'pending' ? 'Rien à traiter pour le moment.' : 'Aucune réponse ne correspond à ces filtres.' }}
-      </p>
-
-      <AdminSubmissionCard
-        v-for="s in visible"
-        :key="s.id"
-        :submission="s"
-        :mission="missionById.get(s.mission_id)!"
-        :max-validations="maxValidationsFor(s)"
-        :team="teamById.get(s.team_id)"
-        :review="review"
-        :remove="deleteSubmission"
-      />
     </template>
   </div>
 </template>
@@ -110,9 +119,14 @@ const statusOptions: { value: StatusFilter; label: string }[] = [
   display: flex;
   flex-direction: column;
   gap: var(--space-4);
-  max-width: 760px;
-  margin: 0 auto;
   padding: 0 var(--space-4) var(--space-8);
+}
+
+/* Écran étroit : les filtres passent au-dessus des réponses */
+@media (max-width: 1159px) {
+  .split__side {
+    order: -1;
+  }
 }
 
 .empty {
@@ -194,7 +208,7 @@ const statusOptions: { value: StatusFilter; label: string }[] = [
 
 .team__pending.is-zero {
   background: none;
-  color: var(--admin-live-fg);
+  color: var(--admin-ok);
 }
 
 .filters {

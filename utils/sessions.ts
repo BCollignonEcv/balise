@@ -22,6 +22,11 @@ export function sessionState(session: GameSession, startsAtMs: number | null, no
   return 'open'
 }
 
+/** La partie est-elle découpée en sessions ? Sinon, toutes les missions durent toute la partie. */
+export function hasSessions(game: { mode: GameMode } | null | undefined, sessions: GameSession[]): boolean {
+  return game?.mode === 'split' && sessions.length > 0
+}
+
 /** Session qui s'applique à une mission : aucune en partie classique ou si la mission n'en a pas. */
 export function missionSession<T extends { session_id: string | null }>(
   mission: T,

@@ -97,7 +97,7 @@ const statuses: MissionStatus[] = ['todo', 'pending', 'validated', 'refused']
 </script>
 
 <template>
-  <main class="sg">
+  <main class="sg themed">
     <header class="sg__header">
       <h1>Design system</h1>
       <p class="sg__muted">Tokens et composants de base · <NuxtLink to="/admin">retour à l’admin</NuxtLink></p>

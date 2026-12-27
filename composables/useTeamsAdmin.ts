@@ -126,8 +126,11 @@ export function useTeamsAdmin(gameId: string) {
   }
 
   async function assignTeam(participant: Participant, teamId: string | null) {
+    // Affiché tout de suite, annulé si l'enregistrement échoue.
+    const previous = participant.team_id
+    participant.team_id = teamId
     const ok = await run(() => supabase.from('participants').update({ team_id: teamId }).eq('id', participant.id))
-    if (ok) participant.team_id = teamId
+    if (!ok) participant.team_id = previous
     return ok
   }
 

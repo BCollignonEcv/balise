@@ -1,0 +1,224 @@
+/*
+ * Back-office, style « Instrument ». Redéfinit les tokens du thème par défaut, uniquement
+ * sous .admin : l'interface des joueurs n'est jamais concernée. Les aperçus « côté joueurs »
+ * portent la classe .themed et retrouvent leurs propres tokens (voir useAdminShell).
+ *
+ * Règle de couleur : l'orange veut dire « à traiter ». Seule exception, le point du logo.
+ */
+.admin {
+  --color-bg: #E4E1DA;
+  --color-surface: #FBFAF8;
+  --color-text: #1C1B19;
+  --color-text-muted: #55524C;
+  --color-border: #E7E4DD;
+  --color-primary: #1C1B19;
+  --color-on-primary: #FFFFFF;
+  --color-secondary: #1C1B19;
+  --color-on-secondary: #FFFFFF;
+
+  --status-todo-bg: #E7E4DD;
+  --status-todo-fg: #55524C;
+  --status-pending-bg: #F6DCCF;
+  --status-pending-fg: #6B2000;
+  --status-validated-bg: #E7E4DD;
+  --status-validated-fg: #1C1B19;
+  --status-refused-bg: #F6E4E1;
+  --status-refused-fg: #A3271B;
+
+  --font-heading: Newsreader, 'Iowan Old Style', Georgia, serif;
+  --font-body: 'Hanken Grotesk', system-ui, sans-serif;
+
+  --radius-md: 11px;
+  --radius-lg: 18px;
+
+  /* Contour des champs et des boutons clairs, plus marqué que les filets */
+  --control-border: #A29D92;
+  --control-bg: #FFFFFF;
+
+  --admin-bg: #F1EFEA;
+  --admin-tabs-bg: #D3CFC6;
+  --admin-live-bg: #1C1B19;
+  --admin-live-fg: #FFFFFF;
+  --admin-ok: #1C1B19;
+  --admin-todo: #F0561D;
+  --admin-todo-text: #A83200;
+  --admin-shadow: 0 1px 2px rgba(40, 36, 30, .10), 0 18px 40px -22px rgba(40, 36, 30, .28);
+
+  font-variant-numeric: tabular-nums;
+}
+
+.admin .themed {
+  --radius-md: 12px;
+  --radius-lg: 16px;
+  --control-border: initial;
+  --control-bg: initial;
+
+  color: var(--color-text);
+  font-family: var(--font-body);
+  font-variant-numeric: normal;
+}
+
+/* Le fond dépasse de la page au rebond du défilement */
+body.is-admin {
+  background: #E4E1DA;
+}
+
+.admin :where(h1, h2, h3) {
+  font-weight: 500;
+  letter-spacing: -.015em;
+}
+
+.admin .themed :where(h1, h2, h3) {
+  font-weight: 700;
+  letter-spacing: normal;
+}
+
+/* ---- Cartes ---- */
+.admin .panel.panel,
+.admin .block.block {
+  border: none;
+  border-radius: var(--radius-lg);
+  box-shadow: var(--admin-shadow);
+}
+
+.admin h2.panel__title,
+.admin h2.block__title,
+.admin h2.score__title {
+  font-family: var(--font-heading);
+  font-size: 1.375rem;
+  font-weight: 500;
+}
+
+/* ---- Listes déroulantes : chevron dessiné, à distance du bord ---- */
+.admin select.input {
+  padding-right: 42px;
+  appearance: none;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' fill='none' stroke='%231C1B19' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m4 6 4 4 4-4'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 14px center;
+  text-overflow: ellipsis;
+}
+
+/* ---- Structure des écrans : contenu à gauche, actions et réglages à droite ---- */
+.admin .split {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-items: start;
+  gap: 18px;
+}
+
+.admin .split__main,
+.admin .split__side {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-items: start;
+  gap: 18px;
+  min-width: 0;
+}
+
+@media (min-width: 1160px) {
+  .admin .split {
+    grid-template-columns: minmax(0, 1fr) 360px;
+  }
+
+  .admin .split__side {
+    position: sticky;
+    top: 12px;
+    max-height: calc(100dvh - 24px);
+    margin: 0 -12px -24px;
+    padding: 0 12px 24px;
+    overflow-y: auto;
+  }
+}
+
+/* Tuiles de la colonne : une bordure, sans fond ni ombre */
+@media (min-width: 1160px) {
+  .admin .split__side {
+    --color-border: #C9C3B6;
+
+    gap: 12px;
+    max-height: calc(100dvh - 12px);
+    margin: 0;
+    padding: 0 0 12px;
+  }
+
+  .admin .split .split__side > * {
+    padding: 16px 18px 18px;
+    border: 1px solid #C9C3B6;
+    border-radius: var(--radius-lg);
+    background: none;
+    box-shadow: none;
+  }
+}
+
+/* Cartes côte à côte, trois par ligne au maximum */
+.admin .deck {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, max(340px, (100% - 36px) / 3)), 1fr));
+  align-items: start;
+  gap: 18px;
+}
+
+.admin .side-card {
+  display: grid;
+  gap: 12px;
+  padding: 18px 20px 20px;
+  background: var(--color-surface);
+}
+
+/* ---- Glisser-déposer (voir useDragLists) ---- */
+.admin .drag-handle {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 36px;
+  height: 52px;
+  margin-left: -10px;
+  border: none;
+  background: none;
+  color: var(--color-text-muted);
+  cursor: grab;
+  touch-action: none;
+}
+
+.admin .drag-handle:active {
+  cursor: grabbing;
+}
+
+.admin .drag-ghost {
+  opacity: 0.35;
+}
+
+.admin .drag-clone {
+  position: fixed;
+  z-index: 60;
+  margin: 0;
+  padding-left: 10px;
+  border: none;
+  border-radius: var(--radius-md);
+  background: var(--color-surface);
+  box-shadow: 0 10px 30px rgba(40, 36, 30, .3);
+  list-style: none;
+  pointer-events: none;
+}
+
+/* Où la ligne va se placer */
+.admin .drag-line {
+  position: fixed;
+  z-index: 61;
+  display: none;
+  height: 3px;
+  border-radius: 2px;
+  background: var(--color-text);
+  pointer-events: none;
+}
+
+.admin .panel.drag-over {
+  outline: 2px solid var(--color-text);
+}
+
+.is-dragging,
+.is-dragging * {
+  cursor: grabbing !important;
+  user-select: none;
+}

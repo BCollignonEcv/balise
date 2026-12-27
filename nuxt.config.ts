@@ -11,7 +11,7 @@ export default defineNuxtConfig({
 
   typescript: { strict: true },
 
-  css: ['~/assets/css/base.css'],
+  css: ['~/assets/css/base.css', '~/assets/css/admin.css'],
 
   runtimeConfig: {
     public: {

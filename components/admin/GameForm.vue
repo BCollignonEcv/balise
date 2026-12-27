@@ -1,8 +1,10 @@
 <script setup lang="ts">
-import { GAME_MODE_LABELS, GAME_STATUS_LABELS, type Game, type GameFormValues, type GameMode, type GameStatus } from '~/types/database'
+import { GAME_STATUS_LABELS, type Game, type GameFormValues, type GameStatus } from '~/types/database'
 
 const props = defineProps<{
   game?: Game | null
+  /** La partie a des sessions : leur chrono dépend de l'heure de début. */
+  withSessions?: boolean
   submitLabel: string
   saving?: boolean
   error?: string | null
@@ -13,28 +15,25 @@ const emit = defineEmits<{ submit: [values: GameFormValues] }>()
 const form = reactive({
   name: props.game?.name ?? '',
   code: props.game?.code ?? '',
-  mode: (props.game?.mode ?? 'classic') as GameMode,
   startsAt: isoToLocalInput(props.game?.starts_at),
   deadlineAt: isoToLocalInput(props.game?.deadline_at),
   status: (props.game?.status ?? 'draft') as GameStatus,
 })
 
 /*
- * Après enregistrement, la partie renvoyée par le serveur fait foi : en partie splitée,
+ * Après enregistrement, la partie renvoyée par le serveur fait foi : sans heure de début,
  * l'heure de début peut avoir été fixée automatiquement au passage « En cours ».
  */
 watch(() => props.game, (game) => {
   if (!game) return
   form.name = game.name
   form.code = game.code
-  form.mode = game.mode
   form.startsAt = isoToLocalInput(game.starts_at)
   form.deadlineAt = isoToLocalInput(game.deadline_at)
   form.status = game.status
 })
 
 const statuses: GameStatus[] = ['draft', 'live', 'finished']
-const modes: GameMode[] = ['classic', 'split']
 const isEdit = computed(() => !!props.game)
 const deadlineLocked = computed(() => isEdit.value && form.status === 'finished')
 
@@ -71,7 +70,7 @@ function submit() {
   // Lancement d'une partie dont le chrono a déjà tourné (répétition, copie) : sans remise à
   // zéro, les premières sessions seraient déjà terminées. Vidée, l'heure est fixée au lancement.
   const launching = form.status === 'live' && props.game && props.game.status !== 'live'
-  if (launching && form.mode === 'split' && starts && new Date(starts).getTime() < Date.now()
+  if (launching && props.withSessions && starts && new Date(starts).getTime() < Date.now()
     && window.confirm(
       `Le chrono des sessions a déjà démarré : ${formatDateTime(starts)}.\n\n`
       + 'OK : le remettre à zéro, le jeu commence maintenant.\n'
@@ -81,7 +80,6 @@ function submit() {
   emit('submit', {
     name: form.name.trim(),
     code: code || null,
-    mode: form.mode,
     starts_at: starts,
     deadline_at: deadline,
     status: form.status,
@@ -90,7 +88,7 @@ function submit() {
 </script>
 
 <template>
-  <form class="game-form" novalidate @submit.prevent="submit">
+  <form id="game-form" class="game-form" novalidate @submit.prevent="submit">
     <div class="field">
       <label class="field__label" for="game-name">Nom de la partie</label>
       <input id="game-name" ref="nameInput" v-model="form.name" class="input" type="text" placeholder="Ex. : La Grande Traque" required>
@@ -112,29 +110,12 @@ function submit() {
       <span class="field__hint">4 à 12 lettres ou chiffres. Les participants le saisissent ou l’ont dans le lien.</span>
     </div>
 
-    <fieldset class="field game-form__status">
-      <legend class="field__label">Type de partie</legend>
-      <div class="segmented segmented--2">
-        <label v-for="m in modes" :key="m" class="segmented__option" :class="{ 'is-active': form.mode === m }">
-          <input v-model="form.mode" class="visually-hidden" type="radio" name="mode" :value="m">
-          {{ GAME_MODE_LABELS[m] }}
-        </label>
-      </div>
-      <span class="field__hint">
-        {{ form.mode === 'classic'
-          ? 'Toutes les missions sont disponibles dès le début du jeu.'
-          : 'Les missions sont groupées en sessions qui s’ouvrent et se ferment automatiquement, en fonction du temps écoulé depuis le début du jeu. Les sessions se créent dans la page Missions.' }}
-      </span>
-    </fieldset>
-
     <div class="game-form__dates">
       <div class="field">
         <label class="field__label" for="game-start">Date de début</label>
         <input id="game-start" v-model="form.startsAt" class="input" type="datetime-local">
         <span class="field__hint">
-          {{ form.mode === 'split'
-            ? 'Point de départ des sessions. Laissée vide, elle est fixée au moment où la partie passe « En cours ».'
-            : 'Optionnelle.' }}
+          Point de départ des sessions. Laissée vide, elle est fixée au moment où la partie passe « En cours ».
         </span>
       </div>
       <div class="field">
@@ -166,7 +147,7 @@ function submit() {
 
     <p v-if="validationError || error" class="form-error" role="alert">{{ validationError || error }}</p>
 
-    <AppButton type="submit" variant="secondary" size="lg" block :loading="saving">
+    <AppButton class="game-form__submit" type="submit" variant="secondary" size="lg" block :loading="saving">
       {{ saving ? 'Enregistrement…' : submitLabel }}
     </AppButton>
   </form>
@@ -207,13 +188,9 @@ function submit() {
   grid-template-columns: repeat(3, 1fr);
   gap: var(--space-1);
   padding: var(--space-1);
-  border: 1px solid var(--color-border);
+  border: 1px solid var(--control-border);
   border-radius: var(--radius-md);
-  background: var(--color-surface);
-}
-
-.segmented--2 {
-  grid-template-columns: repeat(2, 1fr);
+  background: var(--control-bg);
 }
 
 .segmented__option {

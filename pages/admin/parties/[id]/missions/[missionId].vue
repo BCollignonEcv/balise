@@ -1,14 +1,15 @@
 <script setup lang="ts">
-import { Trash2 } from '@lucide/vue'
+import { Check, Trash2 } from '@lucide/vue'
 import type { Mission, MissionSecret } from '~/types/database'
 import type { MissionFormValues, MissionImageChange } from '~/composables/useMissionAdmin'
 
-definePageMeta({ layout: 'admin', key: route => route.fullPath })
+definePageMeta({ layout: 'partie', key: route => route.fullPath })
 
 const route = useRoute()
 const supabase = useAdminSupabase()
 const gameId = route.params.id as string
 const missionId = route.params.missionId as string
+const { scheduleRefresh } = useAdminGame()
 const { save, remove } = useMissionAdmin(gameId)
 const { sessions, load: loadSessions } = useMissionFormSessions(gameId)
 
@@ -18,6 +19,8 @@ const loading = ref(true)
 const loadError = ref<string | null>(null)
 const saving = ref(false)
 const error = ref<string | null>(null)
+/** Change à chaque enregistrement : le formulaire repart des valeurs enregistrées. */
+const version = ref(0)
 const deleting = ref(false)
 const deleteError = ref<string | null>(null)
 
@@ -46,7 +49,9 @@ async function update(values: MissionFormValues, image: MissionImageChange) {
   error.value = null
   try {
     await save(missionId, values, image)
-    await navigateTo(listUrl)
+    await load()
+    version.value++
+    scheduleRefresh()
   }
   catch (e) {
     error.value = friendlyError(e)
@@ -77,13 +82,14 @@ onMounted(load)
 
 <template>
   <div class="page">
-    <AdminTopBar :title="mission?.title ?? 'Mission'" :back="{ to: listUrl, label: 'Missions' }" />
+    <AdminTopBar :title="mission?.title ?? 'Mission'" :back="{ to: listUrl, label: 'Missions', phone: true }" />
 
     <p v-if="loading" class="empty">Chargement…</p>
     <p v-else-if="loadError" class="form-error" role="alert">{{ loadError }}</p>
 
     <template v-else-if="mission">
       <AdminMissionForm
+        :key="version"
         :mission="mission"
         :secret="secret"
         :sessions="sessions"
@@ -91,14 +97,16 @@ onMounted(load)
         :saving="saving"
         :error="error"
         @submit="update"
-      />
+      >
+        <template #actions>
+          <p v-if="version && !saving" class="saved" role="status"><Check :size="16" aria-hidden="true" /> Mission enregistrée</p>
+          <AppButton variant="danger" block :loading="deleting" @click="destroy">
+            <Trash2 :size="16" aria-hidden="true" /> Supprimer la mission
+          </AppButton>
+          <p v-if="deleteError" class="form-error" role="alert">{{ deleteError }}</p>
+        </template>
+      </AdminMissionForm>
 
-      <section class="danger">
-        <AppButton variant="danger" block :loading="deleting" @click="destroy">
-          <Trash2 :size="16" aria-hidden="true" /> Supprimer la mission
-        </AppButton>
-        <p v-if="deleteError" class="form-error" role="alert">{{ deleteError }}</p>
-      </section>
     </template>
   </div>
 </template>
@@ -108,8 +116,6 @@ onMounted(load)
   display: flex;
   flex-direction: column;
   gap: var(--space-4);
-  max-width: 760px;
-  margin: 0 auto;
   padding: 0 var(--space-4) var(--space-8);
 }
 
@@ -119,12 +125,10 @@ onMounted(load)
   text-align: center;
 }
 
-.danger {
+.saved {
   display: flex;
-  flex-direction: column;
-  gap: var(--space-3);
-  margin-top: var(--space-4);
-  padding-top: var(--space-5);
-  border-top: 1px solid var(--color-border);
+  align-items: center;
+  gap: var(--space-2);
+  font-weight: 600;
 }
 </style>

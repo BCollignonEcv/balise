@@ -18,6 +18,10 @@ const props = defineProps<{
 
 const emit = defineEmits<{ submit: [values: MissionFormValues, image: MissionImageChange] }>()
 
+// L'aperçu garde le thème des joueurs, au milieu du style du back-office.
+const { game } = useAdminGame()
+const { style: themeStyle } = useGameTheme(() => game.value?.theme)
+
 const m = props.mission
 const s = props.secret
 
@@ -194,22 +198,8 @@ function submit() {
 </script>
 
 <template>
-  <form class="mission-form" novalidate @submit.prevent="submit">
-    <!-- Aperçu -->
-    <div class="mission-form__preview">
-      <MissionCard
-        :title="form.title || 'Titre de la mission'"
-        :base-points="Number.isInteger(form.basePoints) ? form.basePoints : 0"
-        :answer-types="form.answerTypes.length ? form.answerTypes : ['photo']"
-        status="todo"
-        :image-url="imagePreview"
-        :has-bonus="form.hasBonus"
-        :validated-count="0"
-        :max-validations="form.repeatable ? form.maxValidations : 1"
-      />
-      <p class="field__hint">Aperçu avec le thème par défaut.</p>
-    </div>
-
+  <form class="mission-form split" novalidate @submit.prevent="submit">
+    <div class="split__main"><div class="mission-form__blocks">
     <!-- Disponibilité (partie splitée) -->
     <section v-if="sessions?.length" class="block">
       <h2 class="block__title">Disponibilité</h2>
@@ -368,28 +358,53 @@ function submit() {
         </p>
       </template>
     </section>
+    </div></div>
 
+    <div class="split__side"><div class="panel side-card">
+    <!-- Aperçu -->
+    <h2 class="panel__title">Aperçu</h2>
+    <div class="mission-form__preview themed" :style="themeStyle">
+      <MissionCard
+        :title="form.title || 'Titre de la mission'"
+        :base-points="Number.isInteger(form.basePoints) ? form.basePoints : 0"
+        :answer-types="form.answerTypes.length ? form.answerTypes : ['photo']"
+        status="todo"
+        :image-url="imagePreview"
+        :has-bonus="form.hasBonus"
+        :validated-count="0"
+        :max-validations="form.repeatable ? form.maxValidations : 1"
+      />
+    </div>
+    </div>
+
+    <div class="panel side-card">
+    <h2 class="panel__title">Actions</h2>
     <p v-if="validationError || error" class="form-error" role="alert">{{ validationError || error }}</p>
 
     <AppButton type="submit" variant="secondary" size="lg" block :loading="saving">
       {{ saving ? 'Enregistrement…' : submitLabel }}
     </AppButton>
+    <slot name="actions" />
+    </div></div>
   </form>
 </template>
 
 <style scoped>
-.mission-form {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-4);
-}
-
 .mission-form__preview {
   display: flex;
   flex-direction: column;
   gap: var(--space-2);
-  width: min(100%, 220px);
-  margin: 0 auto;
+}
+
+/* Blocs répartis en colonnes : chacun garde sa hauteur */
+.mission-form__blocks {
+  columns: 2 460px;
+  column-gap: 18px;
+}
+
+.mission-form__blocks .block {
+  margin-bottom: 18px;
+  break-inside: avoid;
 }
 
 .block {

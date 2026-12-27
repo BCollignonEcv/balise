@@ -53,7 +53,7 @@ L’historique en bas de chaque mission montre toutes les réponses de l’équi
 
 ## Fil rouge, sessions et missions clés
 
-Dans une partie **classique**, toutes les missions sont disponibles du début à la fin. Dans une partie **en sessions**, certaines missions ne sont ouvertes que pendant une plage horaire. La liste les range par section.
+Sans session, toutes les missions sont disponibles du début à la fin. Dans une partie **en sessions**, certaines missions ne sont ouvertes que pendant une plage horaire. La liste les range par section.
 
 - **Fil rouge** : missions disponibles pendant toute la partie.
 - **Session en cours** : missions ouvertes maintenant, avec l’heure de fin (« jusqu’à 15:00 »). Plusieurs sessions peuvent être ouvertes en même temps.

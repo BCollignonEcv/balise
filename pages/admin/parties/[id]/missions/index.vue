@@ -1,59 +1,36 @@
 <script setup lang="ts">
-import { ArrowDown, ArrowUp, FolderInput, Pencil, Plus } from '@lucide/vue'
+import { GripVertical, Plus } from '@lucide/vue'
 import type { Game, GameSession, Mission } from '~/types/database'
-import type { SessionFormValues } from '~/composables/useSessionAdmin'
 
-definePageMeta({ layout: 'admin' })
+definePageMeta({ layout: 'partie' })
 
 const route = useRoute()
 const supabase = useAdminSupabase()
 const gameId = route.params.id as string
+const base = `/admin/parties/${gameId}`
 const sessionAdmin = useSessionAdmin(gameId)
+const { refresh: refreshMenu } = useAdminGame()
 
 const game = ref<Pick<Game, 'id' | 'name' | 'mode' | 'starts_at'> | null>(null)
 const missions = ref<Mission[]>([])
 const sessions = ref<GameSession[]>([])
 const loading = ref(true)
 const error = ref<string | null>(null)
-const reordering = ref(false)
 
 useHead(() => ({ title: `Missions · ${game.value?.name ?? 'Partie'} · Admin Balise` }))
 
-const isSplit = computed(() => game.value?.mode === 'split')
+const isSplit = computed(() => hasSessions(game.value, sessions.value))
 const startsAtMs = computed(() => (game.value?.starts_at ? new Date(game.value.starts_at).getTime() : null))
 const totalBase = computed(() => missions.value.reduce((sum, m) => sum + m.base_points * m.max_validations, 0))
+const groups = computed(() => groupMissions(missions.value, sessions.value, isSplit.value))
+const numbers = computed(() => new Map(groups.value.flatMap(g => g.missions).map((m, i) => [m.id, i + 1])))
 
-interface MissionGroup {
-  key: string
-  session: GameSession | null
-  missions: Mission[]
-}
-
-/** Partie splitée : le fil rouge (toute la partie) puis une section par session. Classique : une seule liste. */
-const groups = computed<MissionGroup[]>(() => {
-  if (!isSplit.value) return [{ key: 'all', session: null, missions: missions.value }]
-  const known = new Set(sessions.value.map(s => s.id))
-  return [
-    { key: 'all', session: null, missions: missions.value.filter(m => !m.session_id || !known.has(m.session_id)) },
-    ...sessions.value.map(session => ({
-      key: session.id,
-      session,
-      missions: missions.value.filter(m => m.session_id === session.id),
-    })),
-  ]
-})
-
-function keyMission(session: GameSession) {
-  return missions.value.find(m => m.is_key && m.session_id === session.id) ?? null
-}
-
-function realHours(session: GameSession) {
+function hours(session: GameSession) {
   const w = sessionWindow(session, startsAtMs.value)
-  return w ? `${formatTime(w.opensAt)} – ${formatTime(w.closesAt)}` : null
+  return w ? `${formatTime(w.opensAt)} à ${formatTime(w.closesAt)}` : formatSessionOffsets(session)
 }
 
 async function load() {
-  loading.value = true
   try {
     const [gameRes, missionsRes, sessionList] = await Promise.all([
       supabase.from('games').select('id, name, mode, starts_at').eq('id', gameId).maybeSingle(),
@@ -74,277 +51,164 @@ async function load() {
   loading.value = false
 }
 
-/** Échange une mission avec sa voisine dans la même section, puis enregistre l'ordre complet. */
-async function move(group: MissionGroup, index: number, delta: -1 | 1) {
-  const a = group.missions[index]
-  const b = group.missions[index + delta]
-  if (!a || !b) return
-  const previous = [...missions.value]
-  const next = [...missions.value]
-  const ia = next.indexOf(a)
-  const ib = next.indexOf(b)
-  ;[next[ia], next[ib]] = [b, a]
-  missions.value = next
-  reordering.value = true
-  const { error: err } = await supabase.rpc('reorder_missions', {
-    p_game_id: gameId,
-    p_mission_ids: next.map(m => m.id),
-  })
-  reordering.value = false
-  if (err) {
-    missions.value = previous
-    error.value = friendlyError(err)
-  }
-}
+/* ---- Déplacement (souris, doigt ou clavier) ---- */
+const saving = ref(false)
+/** Annonce pour les lecteurs d'écran. */
+const announcement = ref('')
 
-/* ---- Déplacement entre le fil rouge et les sessions ---- */
-const movingId = ref<string | null>(null)
+/** Place une mission à l'index donné d'une section, puis enregistre l'ordre complet. */
+async function moveTo(missionId: string, groupKey: string, index: number) {
+  const mission = missions.value.find(m => m.id === missionId)
+  const target = groups.value.find(g => g.key === groupKey)
+  const source = groups.value.find(g => g.missions.some(m => m.id === missionId))
+  if (!mission || !target || !source || saving.value) return
+  if (target === source && source.missions.indexOf(mission) === index) return
 
-/** Déplace une mission (en fin de section cible). Une mission clé perd ce rôle en quittant sa session. */
-async function moveToGroup(mission: Mission, select: HTMLSelectElement) {
-  const sessionId = select.value || null
-  // Le menu reflète l'état enregistré : il ne change qu'après succès.
-  select.value = mission.session_id ?? ''
-  if (sessionId === mission.session_id) return
-  const targetLabel = sessions.value.find(s => s.id === sessionId)?.label ?? 'Fil rouge'
-  if (mission.is_key && !window.confirm(
-    `« ${mission.title} » est la mission clé de sa session. En la déplaçant vers « ${targetLabel} », elle ne sera plus mission clé : sa session s’ouvrira alors sans condition.`,
+  const changesGroup = target !== source
+  const label = target.session?.label ?? 'Fil rouge'
+  if (changesGroup && mission.is_key && mission.session_id && !window.confirm(
+    `« ${mission.title} » est la mission clé de sa session. En la déplaçant vers « ${label} », elle ne sera plus mission clé : sa session s’ouvrira alors sans condition.`,
   )) return
 
-  const row = {
-    session_id: sessionId,
-    is_key: false,
-    position: missions.value.reduce((max, m) => Math.max(max, m.position), 0) + 1,
-  }
-  movingId.value = mission.id
+  const moved = changesGroup ? { ...mission, session_id: target.session?.id ?? null, is_key: false } : mission
+  const next = groups.value.flatMap((g) => {
+    const list = g.missions.filter(m => m.id !== missionId)
+    if (g === target) list.splice(index, 0, moved)
+    return list
+  })
+
+  missions.value = next
+  saving.value = true
   error.value = null
-  const { error: err } = await supabase.from('missions').update(row).eq('id', mission.id)
-  movingId.value = null
-  if (err) {
-    error.value = friendlyError(err)
-    return
+  let failure: unknown = null
+  if (changesGroup) {
+    const { error: err } = await supabase
+      .from('missions').update({ session_id: moved.session_id, is_key: false }).eq('id', missionId)
+    failure = err
   }
-  missions.value = [...missions.value.filter(m => m.id !== mission.id), { ...mission, ...row }]
+  if (!failure) {
+    const { error: err } = await supabase.rpc('reorder_missions', { p_game_id: gameId, p_mission_ids: next.map(m => m.id) })
+    failure = err
+  }
+  if (failure) {
+    // On réaffiche l'ordre réellement enregistré.
+    await load()
+    error.value = friendlyError(failure)
+  }
+  else announcement.value = `« ${mission.title} » : ${label}, position ${index + 1} sur ${target.missions.length + (changesGroup ? 1 : 0)}`
+  saving.value = false
+  refreshMenu()
 }
 
-/* ---- Sessions ---- */
-/** Session en cours d'édition : son id, « new » pour une création, null sinon. */
-const editing = ref<string | null>(null)
-const sessionSaving = ref(false)
-const sessionError = ref<string | null>(null)
+/** Flèches haut et bas sur la poignée ; en bout de section, passe à la section voisine. */
+async function onKey(event: KeyboardEvent, mission: Mission) {
+  const delta = event.key === 'ArrowUp' ? -1 : event.key === 'ArrowDown' ? 1 : 0
+  if (!delta) return
+  event.preventDefault()
+  const g = groups.value.findIndex(x => x.missions.some(m => m.id === mission.id))
+  const group = groups.value[g]!
+  const index = group.missions.indexOf(mission) + delta
+  const neighbour = groups.value[g + delta]
+  const handle = event.currentTarget as HTMLElement
+  if (index >= 0 && index < group.missions.length) await moveTo(mission.id, group.key, index)
+  else if (neighbour) await moveTo(mission.id, neighbour.key, delta < 0 ? neighbour.missions.length : 0)
+  else return
+  await nextTick()
+  // En changeant de section, la ligne est recréée : on retrouve sa poignée.
+  ;(handle.isConnected ? handle : document.getElementById(`poignee-${mission.id}`))?.focus()
+}
 
-const newSessionDefaults = computed<SessionFormValues>(() => {
-  const start = sessions.value.reduce((max, s) => Math.max(max, s.end_offset_min), 0)
-  return { label: `Session ${sessions.value.length + 1}`, start_offset_min: start, end_offset_min: start + 60 }
+useDragLists({
+  item: '.mission',
+  list: '.missions',
+  disabled: saving,
+  onMove: moveTo,
 })
-
-function editSession(id: string | null) {
-  editing.value = id
-  sessionError.value = null
-}
-
-async function saveSession(values: SessionFormValues) {
-  sessionSaving.value = true
-  sessionError.value = null
-  try {
-    const saved = await sessionAdmin.save(editing.value === 'new' ? null : editing.value, values)
-    sessions.value = sortSessions([...sessions.value.filter(s => s.id !== saved.id), saved])
-    editing.value = null
-  }
-  catch (e) {
-    sessionError.value = friendlyError(e)
-  }
-  finally {
-    sessionSaving.value = false
-  }
-}
-
-async function deleteSession(session: GameSession) {
-  const count = missions.value.filter(m => m.session_id === session.id).length
-  const detail = count
-    ? `\n\nSes ${count} mission${count > 1 ? 's' : ''} ne ${count > 1 ? 'seront' : 'sera'} pas supprimée${count > 1 ? 's' : ''} : elle${count > 1 ? 's' : ''} rejoindr${count > 1 ? 'ont' : 'a'} le fil rouge.`
-    : ''
-  if (!window.confirm(`Supprimer la session « ${session.label} » ?${detail}`)) return
-  sessionSaving.value = true
-  sessionError.value = null
-  try {
-    await sessionAdmin.remove(session.id)
-    sessions.value = sessions.value.filter(s => s.id !== session.id)
-    missions.value = missions.value.map(m => (m.session_id === session.id ? { ...m, session_id: null } : m))
-    editing.value = null
-  }
-  catch (e) {
-    sessionError.value = friendlyError(e)
-  }
-  finally {
-    sessionSaving.value = false
-  }
-}
 
 onMounted(load)
 </script>
 
 <template>
   <div class="page">
-    <AdminTopBar
-      title="Missions"
-      :subtitle="game?.name"
-      :back="{ to: `/admin/parties/${gameId}`, label: game?.name ?? 'Partie' }"
-    >
-      <template #aside>
-        <AppButton :to="`/admin/parties/${gameId}/missions/nouvelle`" variant="secondary">
-          <Plus :size="18" aria-hidden="true" /> Ajouter
-        </AppButton>
-      </template>
-    </AdminTopBar>
+    <AdminTopBar title="Missions" :subtitle="game?.name" />
 
     <p v-if="error" class="form-error" role="alert">{{ error }}</p>
     <p v-if="loading" class="empty">Chargement…</p>
 
     <template v-else-if="game">
-      <p v-if="missions.length" class="summary">
-        {{ missions.length }} mission{{ missions.length > 1 ? 's' : '' }} ·
-        {{ totalBase }} pts de base au maximum (hors bonus)
-        <template v-if="isSplit"> · {{ sessions.length }} session{{ sessions.length > 1 ? 's' : '' }}</template>
-      </p>
-      <p v-if="isSplit && !startsAtMs" class="field__hint">
-        Les sessions sont comptées à partir du début du jeu. Sans heure de début, elle est fixée au passage de la partie « En cours ».
-      </p>
+      <div class="split">
+      <div class="split__main">
+      <p v-if="!missions.length && !isSplit" class="empty">Aucune mission pour l’instant. Ajoute la première !</p>
+      <p class="visually-hidden" role="status">{{ announcement }}</p>
 
-      <p v-if="!isSplit && !missions.length" class="empty">Aucune mission pour l’instant. Ajoute la première !</p>
-
-      <template v-else>
-      <section
-        v-for="group in groups"
-        :key="group.key"
-        class="group"
-        :class="{ 'group--flat': !isSplit }"
-      >
+      <div :class="{ deck: isSplit }">
+      <section v-for="group in groups" v-show="isSplit || missions.length" :key="group.key" class="panel">
         <header v-if="isSplit" class="group__head">
-          <div class="group__heading">
-            <h2 class="group__title">{{ group.session?.label ?? 'Fil rouge' }}</h2>
-            <p class="group__subtitle">
-              <template v-if="group.session">
-                {{ formatSessionOffsets(group.session) }}<template v-if="realHours(group.session)"> · {{ realHours(group.session) }}</template>
-                <template v-if="keyMission(group.session)"><br>Débloquée par la mission clé « {{ keyMission(group.session)!.title }} »</template>
-              </template>
-              <template v-else>Disponibles du début à la fin du jeu</template>
-            </p>
+          <div>
+            <h2 class="panel__title">{{ group.session?.label ?? 'Fil rouge' }}</h2>
+            <p class="muted">{{ group.session ? hours(group.session) : 'Toute la partie' }}</p>
           </div>
-          <div class="group__actions">
-            <button
-              v-if="group.session"
-              type="button"
-              class="icon-btn"
-              :aria-label="`Modifier la session « ${group.session.label} »`"
-              @click="editSession(group.session.id)"
-            >
-              <Pencil :size="18" aria-hidden="true" />
-            </button>
-            <AppButton
-              :to="{ path: `/admin/parties/${gameId}/missions/nouvelle`, query: group.session ? { session: group.session.id } : {} }"
-              variant="outline"
-            >
-              <Plus :size="16" aria-hidden="true" /> Mission
-            </AppButton>
-          </div>
+          <NuxtLink
+            :to="{ path: `${base}/missions/nouvelle`, query: group.session ? { session: group.session.id } : {} }"
+            class="group__add"
+          >
+            <Plus :size="16" aria-hidden="true" /> Mission
+            <span class="visually-hidden">dans {{ group.session?.label ?? 'le fil rouge' }}</span>
+          </NuxtLink>
         </header>
 
-        <AdminSessionForm
-          v-if="group.session && editing === group.session.id"
-          :initial="group.session"
-          :starts-at-ms="startsAtMs"
-          :saving="sessionSaving"
-          :error="sessionError"
-          deletable
-          @submit="saveSession"
-          @cancel="editSession(null)"
-          @delete="deleteSession(group.session)"
-        />
-
-        <p v-if="isSplit && !group.missions.length" class="group__empty">
-          {{ group.session ? 'Aucune mission dans cette session.' : 'Aucune mission dans le fil rouge.' }}
-        </p>
-
-        <ol v-else class="missions">
-          <li v-for="(mission, index) in group.missions" :key="mission.id" class="mission">
-            <NuxtLink :to="`/admin/parties/${gameId}/missions/${mission.id}`" class="mission__main">
-              <span class="mission__index">{{ index + 1 }}</span>
-              <div class="mission__thumb" :class="{ placeholder: !mission.image_path }">
-                <img v-if="mission.image_path" :src="assetUrl(mission.image_path)!" alt="" loading="lazy">
-                <AnswerTypeIcon class="mission__type" :types="mission.answer_types" />
-              </div>
-              <div class="mission__text">
-                <span class="mission__title">{{ mission.title }}</span>
-                <span class="mission__tags">
-                  <span class="tag tag--points">{{ mission.base_points }} pts</span>
-                  <span class="tag">{{ mission.validation_mode === 'auto' ? 'Auto' : 'Manuelle' }}</span>
-                  <span v-if="mission.max_validations > 1" class="tag">×{{ mission.max_validations }}</span>
-                  <span v-if="mission.bonus_label" class="tag tag--bonus">+ Bonus</span>
-                  <span v-if="isSplit && mission.is_key && mission.session_id" class="tag tag--key">Clé · toute la partie</span>
-                </span>
-              </div>
-            </NuxtLink>
-            <label
-              v-if="isSplit"
-              class="move-btn"
-              :class="{ 'is-busy': movingId === mission.id }"
-              :title="`Déplacer « ${mission.title} »`"
+        <ol class="missions" :data-key="group.key" :class="{ 'is-empty': !group.missions.length }">
+          <li v-for="mission in group.missions" :key="mission.id" class="mission" :data-id="mission.id">
+            <button
+              :id="`poignee-${mission.id}`"
+              type="button"
+              class="drag-handle"
+              :aria-label="`Déplacer « ${mission.title} » : flèches haut et bas`"
+              :aria-disabled="saving"
+              @keydown="onKey($event, mission)"
             >
-              <FolderInput :size="18" aria-hidden="true" />
-              <span class="visually-hidden">Déplacer « {{ mission.title }} » vers</span>
-              <select
-                class="move-btn__select"
-                :value="mission.session_id ?? ''"
-                :disabled="movingId !== null || reordering"
-                @change="moveToGroup(mission, $event.target as HTMLSelectElement)"
-              >
-                <option value="">Fil rouge (toute la partie)</option>
-                <option v-for="s in sessions" :key="s.id" :value="s.id">
-                  {{ s.label }} · {{ formatOffset(s.start_offset_min) }} → {{ formatOffset(s.end_offset_min) }}
-                </option>
-              </select>
-            </label>
-            <div class="mission__order">
-              <button
-                type="button"
-                class="order-btn"
-                :disabled="index === 0 || reordering"
-                :aria-label="`Monter « ${mission.title} »`"
-                @click="move(group, index, -1)"
-              >
-                <ArrowUp :size="18" aria-hidden="true" />
-              </button>
-              <button
-                type="button"
-                class="order-btn"
-                :disabled="index === group.missions.length - 1 || reordering"
-                :aria-label="`Descendre « ${mission.title} »`"
-                @click="move(group, index, 1)"
-              >
-                <ArrowDown :size="18" aria-hidden="true" />
-              </button>
-            </div>
+              <GripVertical :size="20" aria-hidden="true" />
+            </button>
+            <NuxtLink :to="`${base}/missions/${mission.id}`" class="mission__main" draggable="false">
+              <span class="mission__number">{{ numbers.get(mission.id) }}</span>
+              <span class="mission__thumb" :class="{ placeholder: !mission.image_path }">
+                <img v-if="mission.image_path" :src="assetUrl(mission.image_path)!" alt="" loading="lazy" draggable="false">
+              </span>
+              <span class="mission__text">
+                <span class="mission__title">{{ mission.title }}</span>
+                <span class="mission__details">
+                  <AnswerTypeIcon :types="mission.answer_types" />
+                  {{ mission.base_points }} pts<template v-if="mission.max_validations > 1">, jusqu’à {{ mission.max_validations }} fois</template>
+                  <template v-if="mission.validation_mode === 'auto'"> · automatique</template>
+                  <template v-if="mission.bonus_label"> · bonus</template>
+                  <strong v-if="isSplit && mission.is_key && mission.session_id"> · mission clé</strong>
+                </span>
+              </span>
+            </NuxtLink>
           </li>
         </ol>
       </section>
-      </template>
+      </div>
 
-      <!-- Nouvelle session -->
-      <template v-if="isSplit">
-        <AdminSessionForm
-          v-if="editing === 'new'"
-          :initial="newSessionDefaults"
-          :starts-at-ms="startsAtMs"
-          :saving="sessionSaving"
-          :error="sessionError"
-          @submit="saveSession"
-          @cancel="editSession(null)"
-        />
-        <AppButton v-else variant="outline" block @click="editSession('new')">
-          <Plus :size="16" aria-hidden="true" /> Nouvelle session
-        </AppButton>
-      </template>
+      </div>
+
+      <aside class="split__side" aria-label="Actions">
+        <section class="panel side-card">
+          <h2 class="panel__title">Organiser</h2>
+          <p v-if="missions.length" class="summary">
+            {{ missions.length }} mission{{ missions.length > 1 ? 's' : '' }},
+            {{ totalBase }} pts de base au maximum, hors bonus.
+          </p>
+          <p v-if="missions.length > 1" class="summary">
+            Glisse la poignée pour changer l’ordre<template v-if="isSplit"> ou la session</template>.
+          </p>
+          <AppButton :to="`${base}/missions/nouvelle`" variant="dark" block>
+            <Plus :size="18" aria-hidden="true" /> Ajouter une mission
+          </AppButton>
+          <AppButton :to="`${base}/reglages`" variant="outline" block>{{ isSplit ? 'Modifier les sessions' : 'Créer des sessions' }}</AppButton>
+        </section>
+      </aside>
+      </div>
     </template>
   </div>
 </template>
@@ -353,10 +217,8 @@ onMounted(load)
 .page {
   display: flex;
   flex-direction: column;
-  gap: var(--space-4);
-  max-width: 760px;
-  margin: 0 auto;
-  padding: 0 var(--space-4) var(--space-8);
+  gap: 18px;
+  padding: 0 var(--space-4) var(--space-4);
 }
 
 .empty {
@@ -365,26 +227,59 @@ onMounted(load)
   text-align: center;
 }
 
-.summary {
+.summary,
+.muted {
   color: var(--color-text-muted);
-  font-size: 0.875rem;
+}
+
+/* Écran étroit : les actions passent au-dessus */
+@media (max-width: 1159px) {
+  .split__side {
+    order: -1;
+  }
+}
+
+.panel {
+  padding: 18px 20px 10px;
+  background: var(--color-surface);
+}
+
+.group__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  padding-bottom: 8px;
+}
+
+.group__add {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+  min-height: var(--tap-min);
+  color: var(--color-text);
+  font-weight: 600;
 }
 
 .missions {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-2);
   margin: 0;
   padding: 0;
   list-style: none;
 }
 
+/* Une section vide reste une cible pour déposer une mission */
+.missions.is-empty {
+  min-height: 60px;
+  margin-bottom: 10px;
+  border: 1px dashed var(--control-border);
+  border-radius: var(--radius-md);
+}
+
 .mission {
   display: flex;
-  align-items: stretch;
-  overflow: hidden;
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-lg);
+  align-items: center;
+  border-top: 1px solid var(--color-border);
   background: var(--color-surface);
 }
 
@@ -392,28 +287,28 @@ onMounted(load)
   display: flex;
   flex: 1;
   align-items: center;
-  gap: var(--space-3);
+  gap: 12px;
   min-width: 0;
-  padding: var(--space-3);
+  padding: 8px 0;
   color: inherit;
   text-decoration: none;
 }
 
-.mission__index {
+.mission__main:hover .mission__title {
+  text-decoration: underline;
+}
+
+.mission__number {
   flex: none;
-  width: 1.5rem;
+  width: 20px;
   color: var(--color-text-muted);
-  font-weight: 700;
-  text-align: center;
 }
 
 .mission__thumb {
-  position: relative;
   flex: none;
-  width: 72px;
+  width: 64px;
   aspect-ratio: 4 / 3;
   overflow: hidden;
-  border-radius: var(--radius-sm);
 }
 
 .mission__thumb img {
@@ -422,167 +317,27 @@ onMounted(load)
   object-fit: cover;
 }
 
-.mission__type {
-  position: absolute;
-  bottom: 4px;
-  left: 4px;
-  transform: scale(0.8);
-  transform-origin: bottom left;
-}
-
 .mission__text {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-1);
   min-width: 0;
 }
 
 .mission__title {
-  overflow: hidden;
-  font-weight: 700;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.mission__tags {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-1);
-}
-
-.tag {
-  padding: 1px 8px;
-  border-radius: 6px;
-  background: var(--status-todo-bg);
-  color: var(--status-todo-fg);
-  font-size: 0.75rem;
+  display: block;
   font-weight: 600;
+  overflow-wrap: anywhere;
 }
 
-.tag--points {
-  background: var(--color-primary);
-  color: var(--color-on-primary);
-}
-
-.tag--key {
-  background: var(--color-text);
-  color: var(--color-surface);
-}
-
-.tag--bonus {
-  background: var(--color-primary-soft);
-  color: var(--color-primary);
-}
-
-.mission__order {
-  display: flex;
-  flex-direction: column;
-  border-left: 1px solid var(--color-border);
-}
-
-.move-btn {
-  position: relative;
-  display: grid;
-  flex: none;
-  place-items: center;
-  width: var(--tap-min);
-  border-left: 1px solid var(--color-border);
-  color: var(--color-text);
-  cursor: pointer;
-}
-
-.move-btn.is-busy {
-  opacity: 0.4;
-}
-
-.move-btn:has(:focus-visible) {
-  outline: 2px solid var(--color-secondary);
-  outline-offset: -2px;
-}
-
-/* Le menu natif (pratique sur mobile) recouvre l'icône, invisible */
-.move-btn__select {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  opacity: 0;
-  cursor: pointer;
-}
-
-.order-btn {
-  display: grid;
-  flex: 1;
-  place-items: center;
-  width: var(--tap-min);
-  border: none;
-  background: none;
-  color: var(--color-text);
-}
-
-.order-btn + .order-btn {
-  border-top: 1px solid var(--color-border);
-}
-
-.order-btn:disabled {
-  color: var(--color-border);
-  cursor: default;
-}
-
-.group {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-3);
-  padding: var(--space-4);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-lg);
-  background: var(--color-surface);
-}
-
-.group--flat {
-  padding: 0;
-  border: none;
-  background: none;
-}
-
-.group__head {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-3);
-}
-
-.group__heading {
-  min-width: 0;
-}
-
-.group__title {
-  font-family: var(--font-body);
-  font-size: 1.125rem;
-  font-weight: 700;
-}
-
-.group__subtitle,
-.group__empty {
+.mission__details {
   color: var(--color-text-muted);
   font-size: 0.875rem;
 }
 
-.group__actions {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
+.mission__details :deep(svg) {
+  vertical-align: -3px;
 }
 
-.icon-btn {
-  display: grid;
-  place-items: center;
-  width: var(--tap-min);
-  height: var(--tap-min);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-md);
-  background: var(--color-surface);
+.mission__details strong {
   color: var(--color-text);
+  font-weight: 600;
 }
 </style>

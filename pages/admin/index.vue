@@ -1,121 +1,197 @@
 <script setup lang="ts">
-import { ChevronRight, Copy, Archive, ArchiveRestore, Plus } from '@lucide/vue'
-import type { Game } from '~/types/database'
+import { Archive, ArchiveRestore, Copy, Trash2 } from '@lucide/vue'
+import { GAME_STATUS_LABELS, type Game } from '~/types/database'
 
 definePageMeta({ layout: 'admin' })
-useHead({ title: 'Parties · Admin Balise' })
+useHead({ title: 'Mes parties · Admin Balise' })
+
+type GameRow = Game & { participants: { count: number }[] }
 
 const supabase = useAdminSupabase()
 
-const games = ref<Game[]>([])
+const games = ref<GameRow[]>([])
 const loading = ref(true)
 const error = ref<string | null>(null)
 const busyId = ref<string | null>(null)
 const tab = ref<'active' | 'archived'>('active')
 
-const visibleGames = computed(() =>
-  games.value.filter(g => (tab.value === 'archived') === !!g.archived_at),
-)
-const archivedCount = computed(() => games.value.filter(g => g.archived_at).length)
+const archived = computed(() => games.value.filter(g => g.archived_at))
+const active = computed(() => games.value.filter(g => !g.archived_at))
+const visibleGames = computed(() => (tab.value === 'archived' ? archived.value : active.value))
+
+const plural = (n: number, word: string) => `${n} ${word}${n > 1 ? 's' : ''}`
 
 async function load() {
   loading.value = true
   error.value = null
   const { data, error: err } = await supabase
     .from('games')
-    .select('*')
+    .select('*, participants(count)')
     .order('created_at', { ascending: false })
   if (err) error.value = friendlyError(err)
-  else games.value = data as Game[]
+  else games.value = data as GameRow[]
   loading.value = false
 }
 
-async function duplicate(game: Game) {
+/** Encore « En cours » alors que plus aucune réponse n'est acceptée. */
+const isOverdue = (game: Game) => game.status === 'live' && new Date(game.deadline_at).getTime() < Date.now()
+
+async function run(game: Game, action: () => PromiseLike<{ error: unknown }>): Promise<boolean> {
   busyId.value = game.id
-  const { data, error: err } = await supabase.rpc('duplicate_game', { p_game_id: game.id })
+  error.value = null
+  const { error: err } = await action()
   busyId.value = null
-  if (err) {
-    error.value = friendlyError(err)
-    return
-  }
-  await navigateTo({ path: `/admin/parties/${data}`, query: { copie: '1' } })
+  if (err) error.value = friendlyError(err)
+  return !err
+}
+
+async function duplicate(game: Game) {
+  let id: string | null = null
+  const ok = await run(game, async () => {
+    const res = await supabase.rpc('duplicate_game', { p_game_id: game.id })
+    id = res.data
+    return res
+  })
+  if (ok) await navigateTo({ path: `/admin/parties/${id}/reglages`, query: { copie: '1' } })
 }
 
 async function toggleArchive(game: Game) {
-  busyId.value = game.id
   const archived_at = game.archived_at ? null : new Date().toISOString()
-  const { error: err } = await supabase.from('games').update({ archived_at }).eq('id', game.id)
-  busyId.value = null
-  if (err) {
-    error.value = friendlyError(err)
+  // single() : une modification qui ne touche aucune ligne est signalée, au lieu de passer pour réussie.
+  if (await run(game, () => supabase.from('games').update({ archived_at }).eq('id', game.id).select('id').single())) game.archived_at = archived_at
+}
+
+async function finish(game: Game) {
+  if (!window.confirm(`Clôturer « ${game.name} » ?\nLa partie passe en « Terminée ». Les joueurs peuvent toujours la consulter, et tu peux encore corriger.`)) return
+  if (await run(game, () => supabase.from('games').update({ status: 'finished' }).eq('id', game.id).select('id').single())) game.status = 'finished'
+}
+
+/** Supprime une partie archivée : équipes, joueurs, missions, réponses et leurs fichiers. */
+async function destroy(game: Game) {
+  const confirmation = window.prompt(
+    `« ${game.name} » sera définitivement supprimée, avec ses missions, ses équipes, ses joueurs, ses réponses et leurs photos.\n`
+    + 'Cette action ne peut pas être annulée.\n\n'
+    + `Pour confirmer, tape le code de la partie : ${game.code}`,
+  )
+  if (confirmation === null) return
+  if (confirmation.trim().toUpperCase() !== game.code) {
+    error.value = 'Code incorrect : rien n’a été supprimé.'
     return
   }
-  game.archived_at = archived_at
+  // Efface les réponses et renvoie leurs fichiers : la base ne supprime pas ceux-ci elle-même.
+  let paths: string[] = []
+  const cleared = await run(game, async () => {
+    const res = await supabase.rpc('reset_game_responses', { p_game_id: game.id })
+    paths = (res.data ?? []) as string[]
+    return res
+  })
+  if (!cleared) return
+  const deleted = await run(game, () => supabase.from('games').delete().eq('id', game.id).select('id').single())
+  // Les images de missions restent en place : une copie de la partie peut les utiliser.
+  for (let i = 0; i < paths.length; i += 100) {
+    await supabase.storage.from(SUBMISSIONS_BUCKET).remove(paths.slice(i, i + 100))
+  }
+  if (deleted) games.value = games.value.filter(g => g.id !== game.id)
 }
 
 onMounted(load)
 </script>
 
 <template>
-  <div class="page">
-    <AdminTopBar title="Mes parties">
-      <template #aside>
-        <AppButton to="/admin/parties/nouvelle" variant="secondary">
-          <Plus :size="18" aria-hidden="true" /> Nouvelle
-        </AppButton>
-      </template>
-    </AdminTopBar>
-
-    <div class="tabs" role="tablist">
-      <button role="tab" :aria-selected="tab === 'active'" class="tab" :class="{ 'is-active': tab === 'active' }" @click="tab = 'active'">
-        Actives
-      </button>
-      <button role="tab" :aria-selected="tab === 'archived'" class="tab" :class="{ 'is-active': tab === 'archived' }" @click="tab = 'archived'">
-        Archivées · {{ archivedCount }}
-      </button>
-    </div>
+  <main class="page">
+    <AdminTopBar
+      title="Mes parties"
+      :subtitle="loading ? undefined : `${plural(active.length, 'active')}, ${plural(archived.length, 'archivée')}`"
+    />
 
     <p v-if="error" class="form-error" role="alert">{{ error }}</p>
 
-    <p v-if="loading" class="empty">Chargement…</p>
-    <p v-else-if="!visibleGames.length" class="empty">
-      {{ tab === 'active' ? 'Aucune partie pour l’instant. Crée ta première partie !' : 'Aucune partie archivée.' }}
-    </p>
-
-    <ul v-else class="games">
-      <li v-for="game in visibleGames" :key="game.id" class="game">
-        <NuxtLink :to="`/admin/parties/${game.id}`" class="game__main">
-          <div class="game__head">
-            <h2 class="game__name">{{ game.name }}</h2>
-            <AdminGameStatusPill :status="game.status" :archived="!!game.archived_at" />
-          </div>
-          <p class="game__meta">
-            Code <strong>{{ game.code }}</strong> · Fin des réponses {{ formatDateTime(game.deadline_at) }}
-          </p>
-          <ChevronRight class="game__chevron" :size="20" aria-hidden="true" />
-        </NuxtLink>
-        <div class="game__actions">
-          <button type="button" class="game__action" :disabled="busyId === game.id" @click="duplicate(game)">
-            <Copy :size="16" aria-hidden="true" /> Dupliquer
-          </button>
-          <button type="button" class="game__action" :disabled="busyId === game.id" @click="toggleArchive(game)">
-            <component :is="game.archived_at ? ArchiveRestore : Archive" :size="16" aria-hidden="true" />
-            {{ game.archived_at ? 'Désarchiver' : 'Archiver' }}
-          </button>
+    <div class="split">
+      <div class="split__main">
+        <div class="tabs" role="group" aria-label="Parties affichées">
+          <button type="button" class="tab" :aria-pressed="tab === 'active'" @click="tab = 'active'">Actives</button>
+          <button type="button" class="tab" :aria-pressed="tab === 'archived'" @click="tab = 'archived'">Archivées</button>
         </div>
-      </li>
-    </ul>
-  </div>
+
+        <p v-if="loading" class="empty">Chargement…</p>
+        <p v-else-if="!visibleGames.length" class="empty">
+          {{ tab === 'active' ? 'Aucune partie pour l’instant. Crée ta première partie !' : 'Aucune partie archivée.' }}
+        </p>
+
+        <section v-else class="panel">
+          <table class="games">
+            <thead>
+              <tr>
+                <th scope="col">Partie</th>
+                <th scope="col">Statut</th>
+                <th scope="col">Fin des réponses</th>
+                <th scope="col">Joueurs</th>
+                <th scope="col"><span class="visually-hidden">Actions</span></th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr v-for="game in visibleGames" :key="game.id">
+                <th scope="row">
+                  <NuxtLink :to="`/admin/parties/${game.id}`" class="game__name">{{ game.name }}</NuxtLink>
+                  <span class="game__code">{{ game.code }}</span>
+                </th>
+                <td data-label="Statut">
+                  {{ GAME_STATUS_LABELS[game.status] }}<template v-if="isOverdue(game)">, délai dépassé
+                    <button type="button" class="link" :disabled="busyId === game.id" :aria-label="`Clôturer ${game.name}`" @click="finish(game)">Clôturer</button>
+                  </template>
+                </td>
+                <td data-label="Fin des réponses">{{ formatDateTime(game.deadline_at) }}</td>
+                <td data-label="Joueurs">{{ game.participants[0]?.count ?? 0 }}</td>
+                <td class="game__actions">
+                  <button type="button" class="icon-btn" :disabled="busyId === game.id" :aria-label="`Dupliquer ${game.name}`" title="Dupliquer" @click="duplicate(game)">
+                    <Copy :size="17" aria-hidden="true" />
+                  </button>
+                  <button
+                    type="button"
+                    class="icon-btn"
+                    :disabled="busyId === game.id"
+                    :aria-label="`${game.archived_at ? 'Désarchiver' : 'Archiver'} ${game.name}`"
+                    :title="game.archived_at ? 'Désarchiver' : 'Archiver'"
+                    @click="toggleArchive(game)"
+                  >
+                    <component :is="game.archived_at ? ArchiveRestore : Archive" :size="17" aria-hidden="true" />
+                  </button>
+                  <button
+                    v-if="game.archived_at"
+                    type="button"
+                    class="icon-btn icon-btn--danger"
+                    :disabled="busyId === game.id"
+                    :aria-label="`Supprimer définitivement ${game.name}`"
+                    title="Supprimer définitivement"
+                    @click="destroy(game)"
+                  >
+                    <Trash2 :size="17" aria-hidden="true" />
+                  </button>
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </section>
+      </div>
+
+      <aside class="split__side" aria-label="Nouvelle partie">
+        <section class="panel side-card">
+          <h2 class="panel__title">Créer une partie</h2>
+          <AdminNewGameForm :games="games" />
+        </section>
+      </aside>
+    </div>
+  </main>
 </template>
 
 <style scoped>
 .page {
   display: flex;
   flex-direction: column;
-  gap: var(--space-4);
-  max-width: 760px;
+  gap: 18px;
+  max-width: 1500px;
   margin: 0 auto;
-  padding: 0 var(--space-4) var(--space-8);
+  padding: 0 24px 24px;
 }
 
 .tabs {
@@ -124,19 +200,19 @@ onMounted(load)
 }
 
 .tab {
-  min-height: 40px;
+  min-height: var(--tap-min);
   padding: 0 var(--space-4);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-pill);
-  background: var(--color-surface);
+  border: 1px solid var(--control-border);
+  border-radius: var(--radius-md);
+  background: #FFFFFF;
+  color: var(--color-text);
   font-weight: 600;
-  font-size: 0.9375rem;
 }
 
-.tab.is-active {
+.tab[aria-pressed='true'] {
   border-color: var(--color-text);
   background: var(--color-text);
-  color: var(--color-surface);
+  color: #FFFFFF;
 }
 
 .empty {
@@ -145,87 +221,113 @@ onMounted(load)
   text-align: center;
 }
 
-.games {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-3);
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.game {
-  overflow: hidden;
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-lg);
+.split__main .panel {
+  padding: 6px 20px;
   background: var(--color-surface);
 }
 
-.game__main {
-  position: relative;
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-1);
-  padding: var(--space-4) var(--space-8) var(--space-3) var(--space-4);
-  color: inherit;
-  text-decoration: none;
+.games {
+  width: 100%;
+  border-collapse: collapse;
+  text-align: left;
 }
 
-.game__head {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-2);
+.games th,
+.games td {
+  padding: 14px 16px 14px 0;
+  font-weight: 400;
 }
 
-.game__name {
-  font-family: var(--font-body);
-  font-size: 1.125rem;
-  font-weight: 700;
-}
-
-.game__meta {
+.games thead th {
   color: var(--color-text-muted);
-  font-size: 0.875rem;
-}
-
-.game__meta strong {
-  color: var(--color-text);
-  letter-spacing: 0.04em;
-}
-
-.game__chevron {
-  position: absolute;
-  top: 50%;
-  right: var(--space-3);
-  color: var(--color-text-muted);
-  transform: translateY(-50%);
-}
-
-.game__actions {
-  display: flex;
-  border-top: 1px solid var(--color-border);
-}
-
-.game__action {
-  display: inline-flex;
-  flex: 1;
-  align-items: center;
-  justify-content: center;
-  gap: var(--space-2);
-  min-height: var(--tap-min);
-  border: none;
-  background: none;
-  color: var(--color-text-muted);
-  font-size: 0.875rem;
+  font-size: 0.8125rem;
   font-weight: 600;
 }
 
-.game__action + .game__action {
-  border-left: 1px solid var(--color-border);
+.games tbody tr {
+  border-top: 1px solid var(--color-border);
 }
 
-.game__action:disabled {
-  opacity: 0.5;
+.game__name {
+  color: var(--color-text);
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.game__code {
+  display: block;
+  color: var(--color-text-muted);
+  font-size: 0.8125rem;
+  letter-spacing: 0.04em;
+}
+
+.games .game__actions {
+  padding-right: 0;
+  text-align: right;
+  white-space: nowrap;
+}
+
+.icon-btn {
+  display: inline-grid;
+  place-items: center;
+  width: var(--tap-min);
+  height: var(--tap-min);
+  border: none;
+  border-radius: var(--radius-md);
+  background: none;
+  color: var(--color-text);
+}
+
+.icon-btn:hover {
+  background: var(--admin-bg);
+}
+
+.icon-btn--danger {
+  color: var(--status-refused-fg);
+}
+
+.link {
+  min-height: 32px;
+  padding: 0 4px;
+  border: none;
+  background: none;
+  color: var(--color-text);
+  font-weight: 600;
+  text-decoration: underline;
+}
+
+/* Téléphone : une partie par bloc */
+@media (max-width: 720px) {
+  .page {
+    padding: 0 var(--space-4) var(--space-4);
+  }
+
+  .games thead {
+    display: none;
+  }
+
+  .games tr {
+    display: grid;
+    padding: 12px 0;
+  }
+
+  .games tbody tr:first-child {
+    border-top: none;
+  }
+
+  .games th,
+  .games td {
+    padding: 3px 0;
+  }
+
+  .games td[data-label]::before {
+    color: var(--color-text-muted);
+    content: attr(data-label) ' : ';
+  }
+
+  .games .game__actions {
+    margin-left: -12px;
+    text-align: left;
+  }
 }
 </style>

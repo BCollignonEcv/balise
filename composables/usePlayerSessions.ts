@@ -10,14 +10,14 @@ type GameClock = Pick<ReturnType<typeof useGameClock>, 'now' | 'startsAtMs'>
 export type TeamSessionState = SessionState | 'locked'
 
 /**
- * Sessions côté participant (partie splitée) : état de chaque session et de chaque
+ * Sessions côté participant : état de chaque session et de chaque
  * mission à l'heure du serveur. Le serveur reste seul juge à l'envoi d'une réponse.
  */
 export function usePlayerSessions(clock: GameClock) {
   const { game } = usePlayerSession()
   const { data } = usePlayerGameData()
 
-  const isSplit = computed(() => game.value?.mode === 'split')
+  const isSplit = computed(() => hasSessions(game.value, data.value.sessions))
 
   function sessionOf(mission: { session_id: string | null }): GameSession | null {
     return missionSession(mission, data.value.sessions, game.value?.mode)
@@ -38,7 +38,7 @@ export function usePlayerSessions(clock: GameClock) {
     return state === 'open' && !keyValidated(session) ? 'locked' : state
   }
 
-  /** Mission sans session, partie classique ou mission clé : toujours ouverte. */
+  /** Mission sans session ou mission clé : toujours ouverte. */
   function missionState(mission: { session_id: string | null; is_key?: boolean }): TeamSessionState {
     const session = sessionOf(mission)
     if (!session || mission.is_key) return 'open'

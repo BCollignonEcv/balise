@@ -5,8 +5,13 @@ import type { RouteLocationRaw } from 'vue-router'
 defineProps<{
   title: string
   subtitle?: string
-  back?: { to: RouteLocationRaw; label: string }
+  /** phone : lien utile seulement sur téléphone, le menu latéral le remplace ailleurs. */
+  back?: { to: RouteLocationRaw; label: string; phone?: boolean }
 }>()
+
+/** Dans une partie, la navigation est dans le menu : la déconnexion reste sur « Mes parties ». */
+const route = useRoute()
+const inGame = computed(() => !!route.params.id)
 
 const { signOut } = useAdminAuth()
 
@@ -18,12 +23,12 @@ async function logout() {
 
 <template>
   <header class="topbar">
-    <div class="topbar__row">
+    <div v-if="back || !inGame" class="topbar__row" :class="{ 'topbar__row--phone': inGame && back?.phone }">
       <NuxtLink v-if="back" :to="back.to" class="topbar__back">
         <ChevronLeft :size="18" aria-hidden="true" /> {{ back.label }}
       </NuxtLink>
-      <span v-else class="topbar__kicker">Admin</span>
-      <button type="button" class="topbar__logout" @click="logout">
+      <AdminBrand v-else />
+      <button v-if="!inGame" type="button" class="topbar__logout" @click="logout">
         <LogOut :size="16" aria-hidden="true" /> Déconnexion
       </button>
     </div>
@@ -52,14 +57,6 @@ async function logout() {
   gap: var(--space-3);
 }
 
-.topbar__kicker {
-  color: var(--color-text-muted);
-  font-size: 0.75rem;
-  font-weight: 700;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-}
-
 .topbar__back {
   display: inline-flex;
   align-items: center;
@@ -84,20 +81,25 @@ async function logout() {
 
 .topbar__title-row {
   display: flex;
-  align-items: flex-start;
+  flex-wrap: wrap;
+  align-items: center;
   justify-content: space-between;
   gap: var(--space-3);
 }
 
 .topbar__title {
-  font-family: var(--font-body);
-  font-size: 1.625rem;
-  font-weight: 700;
+  font-size: clamp(1.75rem, 5vw, 2.125rem);
 }
 
 .topbar__subtitle {
   margin-top: var(--space-1);
   color: var(--color-text-muted);
   font-size: 0.9375rem;
+}
+
+@media (min-width: 900px) {
+  .topbar__row--phone {
+    display: none;
+  }
 }
 </style>

@@ -20,10 +20,6 @@
 
   --tap-min: 44px;
 
-  /* Admin : fond neutre, jamais thématisé */
-  --admin-bg: #F2F1EE;
-  --admin-live-bg: #DCF0E0;
-  --admin-live-fg: #146C2E;
 }
 
 /*
@@ -31,6 +27,7 @@
  * des pages participant) pour être recalculées avec les couleurs surchargées.
  */
 :root,
+.admin,
 .themed {
   --color-primary-soft: color-mix(in srgb, var(--color-primary) 12%, var(--color-surface));
   --color-muted-surface: color-mix(in srgb, var(--color-border) 45%, var(--color-bg));
@@ -120,9 +117,9 @@ button {
   width: 100%;
   min-height: var(--tap-min);
   padding: var(--space-2) var(--space-3);
-  border: 1px solid var(--color-border);
+  border: 1px solid var(--control-border, var(--color-border));
   border-radius: var(--radius-md);
-  background: var(--color-surface);
+  background: var(--control-bg, var(--color-surface));
   font-size: 1rem; /* ≥ 16px : évite le zoom automatique sur iOS */
 }
 

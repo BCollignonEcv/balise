@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import type { MissionFormValues, MissionImageChange } from '~/composables/useMissionAdmin'
 
-definePageMeta({ layout: 'admin' })
+definePageMeta({ layout: 'partie' })
 useHead({ title: 'Nouvelle mission · Admin Balise' })
 
 const route = useRoute()
@@ -19,8 +19,8 @@ async function create(values: MissionFormValues, image: MissionImageChange) {
   saving.value = true
   error.value = null
   try {
-    await save(null, values, image)
-    await navigateTo(`/admin/parties/${gameId}/missions`, { replace: true })
+    const id = await save(null, values, image)
+    await navigateTo(`/admin/parties/${gameId}/missions/${id}`, { replace: true })
   }
   catch (e) {
     error.value = friendlyError(e)
@@ -43,7 +43,7 @@ onMounted(async () => {
 
 <template>
   <div class="page">
-    <AdminTopBar title="Nouvelle mission" :back="{ to: `/admin/parties/${gameId}/missions`, label: 'Missions' }" />
+    <AdminTopBar title="Nouvelle mission" :back="{ to: `/admin/parties/${gameId}/missions`, label: 'Missions', phone: true }" />
     <p v-if="!ready" class="empty">Chargement…</p>
     <AdminMissionForm
       v-else
@@ -62,8 +62,6 @@ onMounted(async () => {
   display: flex;
   flex-direction: column;
   gap: var(--space-4);
-  max-width: 760px;
-  margin: 0 auto;
   padding: 0 var(--space-4) var(--space-8);
 }
 .empty {

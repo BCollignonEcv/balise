@@ -31,9 +31,9 @@ async function submit() {
 
 <template>
   <main class="login">
-    <p class="login__kicker">Admin</p>
-    <h1 class="login__title">Connexion organisateur</h1>
-
+    <p class="login__brand"><span class="login__dot" aria-hidden="true" />Balise</p>
+    <section class="panel">
+    <h1 class="login__title">Connexion</h1>
     <form class="login__form" @submit.prevent="submit">
       <div class="field">
         <label class="field__label" for="email">Email</label>
@@ -50,6 +50,7 @@ async function submit() {
         {{ loading ? 'Connexion…' : 'Se connecter' }}
       </AppButton>
     </form>
+    </section>
   </main>
 </template>
 
@@ -60,25 +61,36 @@ async function submit() {
   padding: 12vh var(--space-5) var(--space-8);
 }
 
-.login__kicker {
-  color: var(--color-text-muted);
-  font-size: 0.75rem;
-  font-weight: 700;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
+.login__brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: var(--space-4);
+  font-family: var(--font-heading);
+  font-size: 1.5625rem;
+  letter-spacing: -.02em;
+}
+
+.login__dot {
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: var(--admin-todo);
+}
+
+.panel {
+  padding: 24px;
+  background: var(--color-surface);
 }
 
 .login__title {
-  margin-top: var(--space-1);
-  font-family: var(--font-body);
   font-size: 1.75rem;
-  font-weight: 700;
 }
 
 .login__form {
   display: flex;
   flex-direction: column;
   gap: var(--space-4);
-  margin-top: var(--space-6);
+  margin-top: var(--space-4);
 }
 </style>

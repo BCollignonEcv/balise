@@ -55,7 +55,10 @@ export interface MissionSecret {
 
 export type GameStatus = 'draft' | 'live' | 'finished'
 
-/** classic : toutes les missions dès le départ · split : missions groupées en sessions horaires. */
+/**
+ * Toutes les parties sont « split » depuis la migration 0017 : elles ont des sessions, ou non.
+ * « classic » (sessions ignorées) ne subsiste que pour une base pas encore migrée.
+ */
 export type GameMode = 'classic' | 'split'
 
 export interface Game {
@@ -175,7 +178,6 @@ export type JoinInfo =
 export interface GameFormValues {
   name: string
   code: string | null
-  mode: GameMode
   starts_at: string | null
   deadline_at: string
   status: GameStatus
@@ -185,9 +187,4 @@ export const GAME_STATUS_LABELS: Record<GameStatus, string> = {
   draft: 'Brouillon',
   live: 'En cours',
   finished: 'Terminée',
-}
-
-export const GAME_MODE_LABELS: Record<GameMode, string> = {
-  classic: 'Classique',
-  split: 'Splitée',
 }

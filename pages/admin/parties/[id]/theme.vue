@@ -3,7 +3,7 @@ import { Check, RotateCcw } from '@lucide/vue'
 import type { Game } from '~/types/database'
 import type { MissionStatus } from '~/types/game'
 
-definePageMeta({ layout: 'admin' })
+definePageMeta({ layout: 'partie' })
 
 const route = useRoute()
 const supabase = useAdminSupabase()
@@ -63,8 +63,8 @@ async function load() {
 function resolved(name: TokenName): string {
   let value = tokens[name]
   for (let i = 0; i < 5 && value.startsWith('var('); i++) {
-    const ref = value.match(/var\(--([\w-]+)\)/)?.[1] as TokenName | undefined
-    value = ref && ref in tokens ? tokens[ref] : '#000000'
+    const target = value.match(/var\(--([\w-]+)\)/)?.[1] as TokenName | undefined
+    value = target && target in tokens ? tokens[target] : '#000000'
   }
   return value
 }
@@ -245,35 +245,14 @@ onMounted(() => {
 
 <template>
   <div class="page">
-    <AdminTopBar title="Thème de la partie" :subtitle="game?.name" :back="{ to: `/admin/parties/${gameId}`, label: game?.name ?? 'Partie' }" />
+    <AdminTopBar title="Thème de la partie" :subtitle="game?.name" />
 
     <p v-if="loading" class="empty">Chargement…</p>
     <p v-else-if="loadError" class="form-error" role="alert">{{ loadError }}</p>
 
     <template v-else-if="game">
-      <!-- Aperçu en direct -->
-      <section class="preview-wrap" aria-label="Aperçu en direct">
-        <p class="kicker">Aperçu en direct</p>
-        <div class="preview themed" :style="previewStyle">
-          <div class="preview__card">
-            <MissionCard
-              title="Pyramide humaine"
-              :base-points="70"
-              :answer-types="['photo']"
-              :status="editedStatus ?? 'todo'"
-              has-bonus
-            />
-          </div>
-          <div class="preview__home">
-            <div class="preview__logo" :class="{ 'preview__logo--image': logoUrl }">
-              <img v-if="logoUrl" :src="logoUrl" alt="">
-            </div>
-            <p class="preview__title">{{ game.name }}</p>
-            <AppButton>Bouton</AppButton>
-          </div>
-        </div>
-      </section>
-
+      <div class="split">
+      <div class="split__main"><div class="editor__settings">
       <!-- Couleurs -->
       <section class="panel">
         <h2 class="panel__title">Couleurs</h2>
@@ -485,7 +464,45 @@ onMounted(() => {
           aria-label="CSS personnalisé"
         />
       </section>
+      </div></div>
 
+      <aside class="split__side" aria-label="Aperçu et enregistrement">
+      <!-- Aperçu en direct -->
+      <section class="preview-wrap" aria-label="Aperçu en direct">
+        <h2 class="panel__title">Aperçu</h2>
+        <div class="preview themed" :style="previewStyle">
+          <div class="preview__card">
+            <MissionCard
+              title="Pyramide humaine"
+              :base-points="70"
+              :answer-types="['photo']"
+              :status="editedStatus ?? 'todo'"
+              has-bonus
+            />
+          </div>
+          <div class="preview__home">
+            <div class="preview__logo" :class="{ 'preview__logo--image': logoUrl }">
+              <img v-if="logoUrl" :src="logoUrl" alt="">
+            </div>
+            <p class="preview__title">{{ game.name }}</p>
+            <AppButton>Bouton</AppButton>
+          </div>
+        </div>
+      </section>
+
+      <!-- Barre d'enregistrement -->
+      <div class="savebar" :class="{ 'savebar--dirty': dirty }">
+        <h2 class="panel__title savebar__title">Enregistrement</h2>
+        <p class="savebar__text" role="status">
+          <template v-if="savedAt"><Check :size="16" aria-hidden="true" /> Thème enregistré</template>
+          <template v-else-if="dirty">Modifications non enregistrées</template>
+          <template v-else>Thème à jour</template>
+        </p>
+        <p v-if="saveError" class="form-error">{{ saveError }}</p>
+        <AppButton class="savebar__button" variant="secondary" :disabled="!dirty" :loading="saving" @click="save">
+          {{ saving ? 'Enregistrement…' : 'Enregistrer le thème' }}
+        </AppButton>
+      </div>
       <!-- Repartir d'un thème -->
       <section class="panel">
         <h2 class="panel__title">Repartir d’un thème existant</h2>
@@ -500,18 +517,7 @@ onMounted(() => {
           <RotateCcw :size="16" aria-hidden="true" /> Revenir au thème par défaut
         </AppButton>
       </section>
-
-      <!-- Barre d'enregistrement -->
-      <div class="savebar" :class="{ 'savebar--dirty': dirty }">
-        <p class="savebar__text" role="status">
-          <template v-if="savedAt"><Check :size="16" aria-hidden="true" /> Thème enregistré</template>
-          <template v-else-if="dirty">Modifications non enregistrées</template>
-          <template v-else>Thème à jour</template>
-        </p>
-        <p v-if="saveError" class="form-error">{{ saveError }}</p>
-        <AppButton variant="secondary" :disabled="!dirty" :loading="saving" @click="save">
-          {{ saving ? 'Enregistrement…' : 'Enregistrer le thème' }}
-        </AppButton>
+      </aside>
       </div>
     </template>
   </div>
@@ -522,8 +528,6 @@ onMounted(() => {
   display: flex;
   flex-direction: column;
   gap: var(--space-4);
-  max-width: 760px;
-  margin: 0 auto;
   padding: 0 var(--space-4) calc(120px + env(safe-area-inset-bottom, 0px));
 }
 
@@ -533,22 +537,13 @@ onMounted(() => {
   text-align: center;
 }
 
-.kicker {
-  margin-bottom: var(--space-2);
-  color: var(--color-text-muted);
-  font-size: 0.75rem;
-  font-weight: 700;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-}
-
 /* Aperçu : reste visible pendant qu'on fait défiler les réglages */
 .preview-wrap {
   position: sticky;
   top: env(safe-area-inset-top, 0px);
   z-index: 10;
   padding: var(--space-2) 0;
-  background: var(--admin-bg);
+  background: var(--color-bg);
 }
 
 .preview {
@@ -706,7 +701,7 @@ onMounted(() => {
   right: 0;
   bottom: 0;
   left: 0;
-  z-index: 20;
+  z-index: 40;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -726,5 +721,64 @@ onMounted(() => {
   align-items: center;
   gap: var(--space-2);
   font-weight: 600;
+}
+
+.editor__settings {
+  columns: 2 440px;
+  column-gap: 18px;
+}
+
+.editor__settings .panel {
+  margin-bottom: 18px;
+  break-inside: avoid;
+}
+
+/* Colonne de droite : aperçu, puis enregistrement */
+@media (min-width: 1160px) {
+  .page {
+    padding-bottom: var(--space-4);
+  }
+
+  .preview-wrap {
+    position: static;
+    padding: 0;
+  }
+
+  .savebar {
+    position: static;
+    display: grid;
+    justify-content: stretch;
+    gap: 12px;
+  }
+
+  .savebar__text {
+    color: var(--color-text-muted);
+    font-weight: 400;
+  }
+
+  .preview-wrap .panel__title {
+    margin-bottom: 12px;
+  }
+}
+
+/* Écran étroit : aperçu au-dessus des réglages, barre d'enregistrement en bas de l'écran */
+@media (max-width: 1159px) {
+  .savebar__title {
+    display: none;
+  }
+
+  .page .split__side {
+    display: contents;
+  }
+
+  .preview-wrap {
+    order: -1;
+  }
+}
+
+@media (min-width: 900px) and (max-width: 1159px) {
+  .savebar {
+    left: 296px;
+  }
 }
 </style>

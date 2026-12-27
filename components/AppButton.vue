@@ -87,9 +87,9 @@ const tag = computed(() => (props.to ? resolveComponent('NuxtLink') : 'button'))
 }
 
 .btn--outline {
-  background: var(--color-surface);
+  background: var(--control-bg, var(--color-surface));
   color: var(--color-text);
-  border-color: var(--color-border);
+  border-color: var(--control-border, var(--color-border));
 }
 
 .btn--danger {
