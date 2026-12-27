@@ -21,7 +21,6 @@ const claiming = ref(false)
 const claimError = ref<string | null>(null)
 
 function pick(p: JoinParticipant) {
-  if (p.taken) return
   claimError.value = null
   setNotice(null)
   selected.value = p
@@ -32,7 +31,7 @@ async function confirm() {
   claiming.value = true
   claimError.value = null
   try {
-    await claim(selected.value.id)
+    await claim(selected.value.id, { takeOver: selected.value.taken })
     // La page parente redirige vers les missions dès que « me » est connu.
   }
   catch (e) {
@@ -72,6 +71,8 @@ const initial = (name: string) => name.trim().charAt(0).toUpperCase()
 
     <p v-if="state.notice" class="join__notice" role="status">{{ state.notice }}</p>
 
+    <PlayerBrowserNotice class="join__browser" :code="game.code" />
+
     <label class="join__search-label" for="search">Rechercher mon nom</label>
     <div class="join__search">
       <Search :size="20" aria-hidden="true" />
@@ -84,8 +85,7 @@ const initial = (name: string) => name.trim().charAt(0).toUpperCase()
           type="button"
           class="person"
           :class="{ 'person--taken': p.taken }"
-          :disabled="p.taken"
-          :aria-label="p.taken ? `${p.name}, déjà pris` : `Je suis ${p.name}, équipe ${p.team_name}`"
+          :aria-label="p.taken ? `${p.name}, équipe ${p.team_name}, déjà pris : reprendre ce nom` : `Je suis ${p.name}, équipe ${p.team_name}`"
           @click="pick(p)"
         >
           <span class="person__avatar" :style="p.taken ? undefined : { background: p.team_color }">{{ initial(p.name) }}</span>
@@ -102,7 +102,7 @@ const initial = (name: string) => name.trim().charAt(0).toUpperCase()
     <p v-if="!participants.length" class="join__empty">Aucun participant n’a encore été inscrit dans cette partie.</p>
     <p v-else-if="!filtered.length" class="join__empty">Aucun nom ne correspond à « {{ query }} ».</p>
 
-    <p class="join__footer">Ton nom est déjà pris ? Demande à l’organisateur de le réinitialiser.</p>
+    <p class="join__footer">Ton nom est déjà pris ? Appuie dessus pour le reprendre sur cet appareil.</p>
 
     <!-- Confirmation -->
     <Transition name="sheet">
@@ -110,12 +110,16 @@ const initial = (name: string) => name.trim().charAt(0).toUpperCase()
         <div class="sheet" role="dialog" aria-modal="true" aria-labelledby="sheet-title">
           <span class="person__avatar person__avatar--lg" :style="{ background: selected.team_color }">{{ initial(selected.name) }}</span>
           <h2 id="sheet-title" class="sheet__title">Tu es bien {{ selected.name }} ?</h2>
-          <p class="sheet__text">
+          <p v-if="selected.taken" class="sheet__text">
+            Équipe <strong>{{ selected.team_name }}</strong>. Ce nom est déjà utilisé sur un autre appareil,
+            qui sera déconnecté. Les réponses de ton équipe sont conservées.
+          </p>
+          <p v-else class="sheet__text">
             Équipe <strong>{{ selected.team_name }}</strong>. Ce nom sera réservé à ce téléphone pour toute la partie.
           </p>
           <p v-if="claimError" class="form-error" role="alert">{{ claimError }}</p>
           <AppButton size="lg" block :loading="claiming" @click="confirm">
-            {{ claiming ? 'Connexion…' : 'Oui, c’est moi' }}
+            {{ claiming ? 'Connexion…' : selected.taken ? 'Oui, reprendre mon nom' : 'Oui, c’est moi' }}
           </AppButton>
           <AppButton variant="outline" size="lg" block :disabled="claiming" @click="selected = null">Annuler</AppButton>
         </div>
@@ -200,6 +204,10 @@ const initial = (name: string) => name.trim().charAt(0).toUpperCase()
   font-weight: 600;
 }
 
+.join__browser {
+  margin-top: var(--space-4);
+}
+
 .join__search-label {
   margin-top: var(--space-6);
   font-weight: 600;
@@ -255,7 +263,7 @@ const initial = (name: string) => name.trim().charAt(0).toUpperCase()
   text-align: left;
 }
 
-.person:not(:disabled):active {
+.person:active {
   transform: scale(0.99);
 }
 
@@ -263,7 +271,6 @@ const initial = (name: string) => name.trim().charAt(0).toUpperCase()
   border-style: dashed;
   background: var(--color-muted-surface);
   color: var(--color-text-muted);
-  cursor: not-allowed;
 }
 
 .person__avatar {

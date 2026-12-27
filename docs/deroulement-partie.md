@@ -6,9 +6,9 @@ Le jeu se joue par équipes, sur ton téléphone, depuis le navigateur : rien à
 
 1. Ouvre le lien envoyé par l’organisateur, ou va sur le site du jeu et saisis le **code de la partie** (4 à 12 lettres ou chiffres).
 2. Choisis **ton nom** dans la liste : il est déjà rattaché à ton équipe. La recherche permet de le retrouver vite.
-3. Confirme : ce nom est désormais réservé à ce téléphone pour toute la partie. Les noms déjà pris apparaissent verrouillés.
+3. Confirme : ce nom est désormais associé à ce téléphone. Les noms déjà pris sont signalés dans la liste.
 
-Si tu changes de téléphone ou que ton nom est pris par erreur, préviens l’organisateur : il peut le libérer, et tu le choisis à nouveau.
+Si tu changes de téléphone ou de navigateur, appuie sur ton nom déjà pris et confirme : l’autre appareil est déconnecté, et les réponses de ton équipe sont conservées.
 
 Tu peux rejoindre avant le début du jeu : tu découvres alors les missions, mais les réponses ne sont acceptées qu’à partir de l’heure de départ.
 

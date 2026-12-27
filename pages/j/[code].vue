@@ -47,7 +47,9 @@ function subscribe(gameId: string) {
     .channel(`game:${gameId}`)
     .on('broadcast', { event: 'participant_released' }, async ({ payload }) => {
       if (me.value && payload?.participant_id === me.value.id) {
-        setNotice('L’organisateur a réinitialisé ton nom. Choisis-le à nouveau pour continuer.')
+        setNotice(payload.taken_over
+          ? 'Ton nom vient d’être repris sur un autre appareil. Si ce n’était pas toi, appuie dessus pour le reprendre ici.'
+          : 'L’organisateur a réinitialisé ton nom. Choisis-le à nouveau pour continuer.')
       }
       await load(code.value, { silent: true })
     })

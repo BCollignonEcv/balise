@@ -57,8 +57,11 @@ export function usePlayerSession() {
     state.value.loading = false
   }
 
-  /** Choisit un nom : crée si besoin une session anonyme, puis verrouille le nom côté serveur. */
-  async function claim(participantId: string) {
+  /**
+   * Choisit un nom : crée si besoin une session anonyme, puis verrouille le nom côté serveur.
+   * takeOver : reprend un nom déjà pris, et déconnecte l'autre appareil.
+   */
+  async function claim(participantId: string, { takeOver = false } = {}) {
     const { data: sessionData } = await supabase.auth.getSession()
     if (!sessionData.session) {
       const { error } = await supabase.auth.signInAnonymously()
@@ -69,7 +72,10 @@ export function usePlayerSession() {
       }
     }
 
-    const { error } = await supabase.rpc('claim_participant', { p_participant_id: participantId })
+    const { error } = await supabase.rpc('claim_participant', {
+      p_participant_id: participantId,
+      ...(takeOver ? { p_force: true } : {}),
+    })
     if (state.value.code) await load(state.value.code, { silent: true })
     if (error) {
       const key = Object.keys(CLAIM_ERRORS).find(k => error.message.includes(k))

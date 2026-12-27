@@ -60,6 +60,9 @@ const closedReason = computed(() => {
   return null
 })
 
+/** Réponse en préparation : le formulaire reste affiché même si l'envoi devient impossible. */
+const answerDraft = ref(false)
+
 /* ---- Résultat du dernier envoi ---- */
 const gameData = usePlayerGameData()
 const result = ref<{ tone: 'validated' | 'refused' | 'pending'; title: string; lines: string[] } | null>(null)
@@ -205,15 +208,23 @@ function submissionPointsLabel(s: TeamSubmission) {
           <p v-for="line in result.lines" :key="line">{{ line }}</p>
         </div>
 
-        <p v-if="closedReason" class="answer__closed">{{ closedReason }}</p>
+        <p v-if="closedReason && !answerDraft" class="answer__closed">{{ closedReason }}</p>
         <template v-else>
           <p v-if="progress.lastRefused && !result" class="answer__retry">
             Ta dernière réponse a été refusée : tu peux en envoyer une nouvelle.
           </p>
-          <p v-if="mission.max_validations > 1 && progress.validatedCount > 0" class="answer__again">
+          <p v-if="mission.max_validations > 1 && progress.validatedCount > 0 && !closedReason" class="answer__again">
             Tu peux encore la réussir {{ mission.max_validations - progress.validatedCount - progress.pendingCount }} fois.
           </p>
-          <PlayerAnswerForm :mission="mission" :game-id="game.id" :team-id="me.team_id" @submitted="onSubmitted" />
+          <PlayerAnswerForm
+            v-model:draft="answerDraft"
+            :mission="mission"
+            :game-id="game.id"
+            :game-code="game.code"
+            :team-id="me.team_id"
+            :blocked-reason="closedReason"
+            @submitted="onSubmitted"
+          />
         </template>
       </section>
 

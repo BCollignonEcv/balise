@@ -1,0 +1,253 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<title>Missions</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@400;500;600;700&family=Newsreader:opsz,wght@6..72,500&display=swap">
+<style>
+body{margin:0;background:#E4E1DA}
+a{color:#1C1B19}a:hover{color:#A83200}
+button,input,textarea,select{font:inherit}
+button{cursor:pointer}
+button:focus-visible,a:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-visible{outline:3px solid #F0561D;outline-offset:2px}
+.dp .dm{display:none}
+.dp:hover .dm,.dp:focus-within .dm{display:block}
+.ph:has(.dp:hover) .act,.ph:has(.dp:focus-within) .act{visibility:hidden}
+.ph .act{opacity:0;transition:opacity .12s}
+.ph:hover .act,.ph:focus-within .act{opacity:1}
+@media (hover:none){.ph .act{display:none}}
+</style>
+</helmet>
+<div style="font-family: 'Hanken Grotesk', system-ui, sans-serif; color: #1C1B19; background: #E4E1DA; min-height: 1260px; display: flex; flex-wrap: wrap; font-size: 15px; line-height: 1.4">
+
+<nav aria-label="Partie" style="flex: 1 0 296px; max-width: 100%; box-sizing: border-box; padding: 28px 14px 28px 24px">
+<div style="display: flex; align-items: center; gap: 10px; font-size: 19px; font-weight: 700; letter-spacing: -.02em"><span aria-hidden="true" style="width: 14px; height: 14px; border-radius: 7px; background: #F0561D"></span><span style="font-family: Newsreader, 'Iowan Old Style', Georgia, serif; font-weight: 500; font-size: 25px">Balise</span><a href="InstrParties.dc.html" style="margin-left: auto; font-size: 14px; font-weight: 400; letter-spacing: 0; color: #55524C">Mes parties</a></div>
+<div style="display: flex; gap: 2px; margin: 18px 0 4px; background: #D3CFC6; border-radius: 12px; padding: 4px"><a href="InstrPartie.dc.html" style="flex: 1 1 auto; text-align: center; padding: 9px 4px; border-radius: 9px; font-size: 14px; font-weight: 500; text-decoration: none; color: #55524C">Partie</a><a href="InstrEquipes.dc.html" style="flex: 1 1 auto; text-align: center; padding: 9px 4px; border-radius: 9px; font-size: 14px; font-weight: 500; text-decoration: none; color: #55524C">Équipes</a><a href="InstrTheme.dc.html" style="flex: 1 1 auto; text-align: center; padding: 9px 4px; border-radius: 9px; font-size: 14px; font-weight: 500; text-decoration: none; color: #55524C">Thème</a><a href="InstrReglages.dc.html" style="flex: 1 1 auto; text-align: center; padding: 9px 4px; border-radius: 9px; font-size: 14px; font-weight: 500; text-decoration: none; color: #55524C">Réglages</a></div>
+<sc-for list="{{groups}}" as="g" hint-placeholder-count="4">
+<div style="margin: 14px 0 2px; font-family: Newsreader, 'Iowan Old Style', Georgia, serif; font-weight: 500; font-size: 19px">{{g.name}}</div>
+<sc-for list="{{g.items}}" as="m" hint-placeholder-count="5">
+<button type="button" onClick="{{m.pick}}" aria-pressed="{{m.on}}" style="display: flex; align-items: center; gap: 10px; width: calc(100% + 10px); margin-left: -10px; min-height: 34px; padding: 4px 10px; border: 0; border-radius: 9px; text-align: left; background: {{m.bg}}; box-shadow: {{m.shadow}}; color: #1C1B19; font-weight: {{m.weight}}"><span style="width: 20px; color: #5E5A53; font-size: 13px">{{m.num}}</span><span style="flex: 1">{{m.name}}</span><span aria-label="{{m.aria}}" style="color: #A83200; font-weight: 700">{{m.todo}}</span></button>
+</sc-for>
+</sc-for>
+<button type="button" style="width: 100%; min-height: 44px; margin-top: 14px; border: 1px solid #A29D92; border-radius: 12px; background: transparent; color: #1C1B19; font-weight: 600">Ajouter une mission</button>
+</nav>
+
+<main style="flex: 999 1 640px; min-width: 0; box-sizing: border-box; padding: 24px 36px 32px; display: flex; flex-direction: column; gap: 22px">
+<header style="display: flex; flex-direction: column; gap: 14px">
+<div style="display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 8px 20px"><h1 style="margin: 0; font-size: 34px; line-height: 1.2; font-family: Newsreader, 'Iowan Old Style', Georgia, serif; font-weight: 500; letter-spacing: -.015em">{{title}}</h1><span style="color: #55524C">{{context}}</span></div>
+<div role="tablist" aria-label="Mission" style="display: flex; gap: 28px; border-bottom: 1px solid #C6C1B6">
+<button type="button" role="tab" aria-selected="{{isWrite}}" onClick="{{goWrite}}" style="min-height: 46px; padding: 0 2px; border: 0; border-bottom: 3px solid {{writeLine}}; background: transparent; color: #1C1B19; font-weight: 600; font-size: 16px">Rédaction</button>
+<button type="button" role="tab" aria-selected="{{isFix}}" onClick="{{goFix}}" style="min-height: 46px; padding: 0 2px; border: 0; border-bottom: 3px solid {{fixLine}}; background: transparent; color: #1C1B19; font-weight: 600; font-size: 16px">Correction <span style="font-weight: 400; color: #55524C">{{fixCount}}</span></button>
+</div>
+</header>
+
+<sc-if value="{{isWrite}}" hint-placeholder-val="{{true}}">
+<div style="display: flex; flex-wrap: wrap; gap: 36px; align-items: flex-start">
+<div style="flex: 999 1 520px; min-width: 0; box-sizing: border-box; background: #FBFAF8; border-radius: 18px; box-shadow: 0 1px 0 #FFFFFF inset, 0 1px 2px rgba(40,36,30,.10), 0 18px 40px -22px rgba(40,36,30,.28); padding: 26px 28px 30px; display: flex; flex-direction: column; gap: 28px">
+
+<section style="display: flex; flex-direction: column; gap: 14px">
+<h2 style="margin: 0; font-size: 22px; font-family: Newsreader, 'Iowan Old Style', Georgia, serif; font-weight: 500; letter-spacing: -.015em">Consigne</h2>
+<div style="display: flex; flex-wrap: wrap; gap: 14px">
+<div style="flex: 3 1 260px; display: flex; flex-direction: column; gap: 6px"><label for="ti" style="font-weight: 600">Titre</label><input id="ti" value="{{title}}" onChange="{{setTitle}}" style="min-width: 0; border: 1px solid #A29D92; border-radius: 11px; padding: 11px 12px; background: #FFFFFF; color: #1C1B19"></div>
+<div style="flex: 2 1 180px; display: flex; flex-direction: column; gap: 6px"><label for="se" style="font-weight: 600">Session</label><select id="se" value="{{session}}" onChange="{{setSession}}" style="border: 1px solid #A29D92; border-radius: 11px; padding: 11px 12px; background: #FFFFFF; color: #1C1B19"><option>1. La Clayette</option><option>2. Charolles</option><option>3. Paray</option><option>Fil rouge</option></select></div>
+</div>
+<div style="display: flex; flex-direction: column; gap: 6px"><label for="de" style="font-weight: 600">Description</label><textarea id="de" rows="4" value="{{desc}}" onChange="{{setDesc}}" style="border: 1px solid #A29D92; border-radius: 11px; padding: 11px 12px; background: #FFFFFF; color: #1C1B19; resize: vertical"></textarea></div>
+<div style="display: flex; flex-direction: column; gap: 6px"><label for="no" style="font-weight: 600">Notes, affichées dans « À savoir »</label><textarea id="no" rows="2" value="{{note}}" onChange="{{setNote}}" style="border: 1px solid #A29D92; border-radius: 11px; padding: 11px 12px; background: #FFFFFF; color: #1C1B19; resize: vertical"></textarea></div>
+</section>
+
+<section style="display: flex; flex-direction: column; gap: 14px; border-top: 1px solid #D3CFC6; padding-top: 24px">
+<h2 style="margin: 0; font-size: 22px; font-family: Newsreader, 'Iowan Old Style', Georgia, serif; font-weight: 500; letter-spacing: -.015em">Réponse</h2>
+<fieldset style="margin: 0; padding: 0; border: 0; min-width: 0"><legend style="font-weight: 600; padding: 0 0 6px">Types acceptés</legend>
+<div style="display: flex; flex-wrap: wrap; gap: 8px">
+<sc-for list="{{typeOpts}}" as="o" hint-placeholder-count="5"><label style="display: flex; align-items: center; gap: 9px; min-height: 44px; box-sizing: border-box; padding: 0 14px 0 11px; border: 1px solid {{o.line}}; border-radius: 11px; background: {{o.bg}}; cursor: pointer"><input type="checkbox" checked="{{o.on}}" onChange="{{o.toggle}}" style="width: 20px; height: 20px; accent-color: #1C1B19"><span>{{o.name}}</span></label></sc-for>
+</div></fieldset>
+<div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 14px">
+<sc-if value="{{multi}}" hint-placeholder-val="{{false}}"><div style="display: flex; flex-direction: column; gap: 6px"><label for="mo" style="font-weight: 600">L'équipe envoie</label><select id="mo" value="{{mode}}" onChange="{{setMode}}" style="min-width: 0; border: 1px solid #A29D92; border-radius: 11px; padding: 11px 12px; background: #FFFFFF; color: #1C1B19"><option>Un type au choix</option><option>Tous les types cochés</option></select></div></sc-if>
+<sc-if value="{{canAuto}}" hint-placeholder-val="{{false}}"><div style="display: flex; flex-direction: column; gap: 6px"><label for="ch" style="font-weight: 600">{{checkLabel}}</label><select id="ch" value="{{check}}" onChange="{{setCheck}}" style="min-width: 0; border: 1px solid #A29D92; border-radius: 11px; padding: 11px 12px; background: #FFFFFF; color: #1C1B19"><option>Manuelle</option><option>Automatique</option></select></div></sc-if>
+<sc-if value="{{media}}" hint-placeholder-val="{{true}}"><div style="display: flex; flex-direction: column; gap: 6px"><label for="wh" style="font-weight: 600">Qui doit y être</label><select id="wh" value="{{who}}" onChange="{{setWho}}" style="min-width: 0; border: 1px solid #A29D92; border-radius: 11px; padding: 11px 12px; background: #FFFFFF; color: #1C1B19"><option>Sans importance</option><option>Une personne</option><option>Toute l'équipe</option></select></div></sc-if>
+<sc-if value="{{textAuto}}" hint-placeholder-val="{{false}}"><div style="display: flex; flex-direction: column; gap: 6px"><label for="an" style="font-weight: 600">Bonne réponse</label><input id="an" value="{{answer}}" onChange="{{setAnswer}}" style="min-width: 0; border: 1px solid #A29D92; border-radius: 11px; padding: 11px 12px; background: #FFFFFF; color: #1C1B19"></div></sc-if>
+<div style="display: flex; flex-direction: column; gap: 6px"><label for="pt" style="font-weight: 600">{{ptsLabel}}</label><input id="pt" inputmode="numeric" value="{{pts}}" onChange="{{setPts}}" style="min-width: 0; border: 1px solid #A29D92; border-radius: 11px; padding: 11px 12px; background: #FFFFFF; color: #1C1B19"></div>
+</div>
+</section>
+
+<section style="display: flex; flex-direction: column; gap: 14px; border-top: 1px solid #D3CFC6; padding-top: 24px">
+<div style="display: flex; gap: 14px; align-items: center"><input id="re" type="checkbox" checked="{{rep}}" onChange="{{setRep}}" style="width: 24px; height: 24px; accent-color: #1C1B19"><label for="re"><span style="font-family: Newsreader, 'Iowan Old Style', Georgia, serif; font-weight: 500; font-size: 22px">Mission répétable</span><span style="display: block; color: #55524C">Chaque réponse validée rapporte les points de base</span></label></div>
+<sc-if value="{{rep}}" hint-placeholder-val="{{true}}"><div style="display: flex; flex-direction: column; gap: 6px; max-width: 260px; margin-left: 38px"><label for="mx" style="font-weight: 600">Validations maximum par équipe</label><input id="mx" inputmode="numeric" value="{{max}}" onChange="{{setMax}}" style="border: 1px solid #A29D92; border-radius: 11px; padding: 11px 12px; background: #FFFFFF; color: #1C1B19"></div></sc-if>
+</section>
+
+<section style="display: flex; flex-direction: column; gap: 14px; border-top: 1px solid #D3CFC6; padding-top: 24px">
+<div style="display: flex; gap: 14px; align-items: center"><input id="bo" type="checkbox" checked="{{bonus}}" onChange="{{setBonus}}" style="width: 24px; height: 24px; accent-color: #1C1B19"><label for="bo"><span style="font-family: Newsreader, 'Iowan Old Style', Georgia, serif; font-weight: 500; font-size: 22px">Bonus</span><span style="display: block; color: #55524C">Toujours attribué à la main, pendant la correction</span></label></div>
+<sc-if value="{{bonus}}" hint-placeholder-val="{{true}}"><div style="margin-left: 38px; display: flex; flex-direction: column; gap: 14px">
+<div style="display: flex; flex-direction: column; gap: 6px"><label for="bt" style="font-weight: 600">Condition du bonus</label><input id="bt" value="{{btext}}" onChange="{{setBtext}}" style="min-width: 0; border: 1px solid #A29D92; border-radius: 11px; padding: 11px 12px; background: #FFFFFF; color: #1C1B19"></div>
+<div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 14px">
+<div style="display: flex; flex-direction: column; gap: 6px"><label for="bk" style="font-weight: 600">Attribué</label><select id="bk" value="{{bkind}}" onChange="{{setBkind}}" style="min-width: 0; border: 1px solid #A29D92; border-radius: 11px; padding: 11px 12px; background: #FFFFFF; color: #1C1B19"><option>Une fois</option><option>Par personne</option><option>Si toute l'équipe le fait</option></select></div>
+<div style="display: flex; flex-direction: column; gap: 6px"><label for="bp" style="font-weight: 600">Points par bonus</label><input id="bp" inputmode="numeric" value="{{bpts}}" onChange="{{setBpts}}" style="min-width: 0; border: 1px solid #A29D92; border-radius: 11px; padding: 11px 12px; background: #FFFFFF; color: #1C1B19"></div>
+<sc-if value="{{perPerson}}" hint-placeholder-val="{{false}}"><div style="display: flex; flex-direction: column; gap: 6px"><label for="bm" style="font-weight: 600">Nombre maximum</label><input id="bm" inputmode="numeric" value="{{bmax}}" onChange="{{setBmax}}" style="min-width: 0; border: 1px solid #A29D92; border-radius: 11px; padding: 11px 12px; background: #FFFFFF; color: #1C1B19"></div></sc-if>
+</div></div></sc-if>
+</section>
+</div>
+
+<aside aria-label="Aperçu" style="flex: 1 0 280px; display: flex; flex-direction: column; gap: 16px">
+<div style="background: #FBFAF8; border-radius: 18px; box-shadow: 0 1px 0 #FFFFFF inset, 0 1px 2px rgba(40,36,30,.10), 0 18px 40px -22px rgba(40,36,30,.28); overflow: hidden">
+<div style="padding: 14px 18px 0; color: #55524C; font-size: 14px">Ce que voient les joueurs</div>
+<div style="padding: 12px 18px 18px; display: flex; flex-direction: column; gap: 12px">
+<img src="/_blob/8f2764e7a9409e1e320c0d254375243c" alt="Rue de maisons décorées pour Noël" style="display: block; width: 100%; aspect-ratio: 16 / 9; object-fit: cover">
+<div style="font-family: Newsreader, 'Iowan Old Style', Georgia, serif; font-weight: 500; font-size: 25px; line-height: 1.15">{{title}}</div>
+<div>{{desc}}</div>
+<sc-if value="{{hasNote}}" hint-placeholder-val="{{true}}"><div style="background: #E4E1DA; border-radius: 11px; padding: 10px 12px"><strong>À savoir</strong><div>{{note}}</div></div></sc-if>
+<div style="color: #45423C">{{expect}}</div>
+<sc-if value="{{bonus}}" hint-placeholder-val="{{true}}"><div style="color: #7A2500"><strong>Bonus</strong> {{btext}}</div></sc-if>
+</div></div>
+<div style="padding: 0 4px"><div style="color: #55524C">Maximum par équipe</div><div style="font-size: 30px; font-weight: 700; line-height: 1.2">{{total}} pts</div><div style="color: #45423C">{{totalCalc}}</div></div>
+<button type="button" style="min-height: 48px; border: 0; border-radius: 11px; background: #1C1B19; color: #FFFFFF; font-weight: 700">Enregistrer</button>
+<div style="display: flex; gap: 8px"><button type="button" style="flex: 1; min-height: 44px; border: 1px solid #A29D92; border-radius: 11px; background: #FFFFFF; color: #1C1B19">Dupliquer</button><button type="button" style="flex: 1; min-height: 44px; border: 1px solid #A3271B; border-radius: 11px; background: #FFFFFF; color: #A3271B">Supprimer</button></div>
+</aside>
+</div>
+</sc-if>
+
+<sc-if value="{{showAuto}}" hint-placeholder-val="{{false}}">
+<div style="max-width: 60ch; font-size: 17px"><strong>Rien à corriger ici.</strong><p>L'app compare chaque réponse à « {{answer}} » et donne les points toute seule. Les réponses presque justes apparaîtraient sur cet écran.</p></div>
+</sc-if>
+
+<sc-if value="{{showFix}}" hint-placeholder-val="{{false}}">
+<div style="display: flex; flex-direction: column; gap: 18px">
+<p style="margin: 0; max-width: 75ch; color: #45423C">{{desc}}</p>
+<div role="group" aria-label="Équipes" style="display: flex; flex-wrap: wrap; gap: 8px">
+<sc-for list="{{teams}}" as="t" hint-placeholder-count="6">
+<button type="button" onClick="{{t.pick}}" aria-pressed="{{t.on}}" aria-label="{{t.name}}, {{t.state}}" style="min-height: 44px; padding: 6px 14px; border-radius: 11px; border: 1px solid {{t.line}}; background: {{t.bg}}; color: {{t.fg}}; font-weight: 600; display: flex; align-items: center; gap: 9px">{{t.name}}<sc-if value="{{t.rest}}" hint-placeholder-val="{{true}}"><span aria-hidden="true" style="box-sizing: border-box; min-width: 24px; height: 24px; padding: 0 7px; border-radius: 12px; background: #F0561D; color: #1C1B19; font-size: 13px; font-weight: 700; line-height: 24px; text-align: center">{{t.rest}}</span></sc-if></button>
+</sc-for>
+</div>
+<div style="display: flex; flex-wrap: wrap; gap: 24px; align-items: flex-start">
+<div style="flex: 999 1 440px; min-width: 0">
+<div style="display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px; margin-bottom: 12px"><div style="display: flex; flex-wrap: wrap; align-items: center; gap: 10px"><sc-if value="{{hasPairs}}" hint-placeholder-val="{{true}}"><button type="button" onClick="{{toggleDup}}" aria-pressed="{{onlyDup}}" style="min-height: 36px; padding: 0 12px; border: 1px solid #1C1B19; border-radius: 9px; background: {{dupBg}}; color: {{dupFg}}; font-weight: 600; display: flex; align-items: center; gap: 7px"><svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M1.5 1.5h9v9h-9zM5.5 10.5v4h9v-9h-4" fill="none" stroke="currentColor" stroke-width="1.6"></path></svg>{{dupLabel}}</button></sc-if></div><span style="color: #55524C">Survolez pour corriger, cliquez pour agrandir</span></div>
+<div style="display: grid; grid-template-columns: repeat(auto-fill, minmax(196px, 1fr)); gap: 12px">
+<button type="button" aria-label="Ajouter une photo pour cette équipe" style="min-height: 118px; border: 2px dashed #8E8A81; background: transparent; color: #1C1B19; font-weight: 600; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px"><svg viewBox="0 0 24 24" width="26" height="26" aria-hidden="true"><path d="M12 5v14M5 12h14" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"></path></svg>Ajouter</button>
+<sc-for list="{{shown}}" as="p" hint-placeholder-count="8">
+<div class="ph" style="position: relative; border: 4px solid {{p.line}}; overflow: hidden; background: #FFFFFF">
+<button type="button" onClick="{{p.zoom}}" aria-label="{{p.aria}}" style="display: block; width: 100%; padding: 0; border: 0; background: transparent; cursor: zoom-in"><img src="{{p.src}}" alt="" style="display: block; width: 100%; aspect-ratio: 4 / 3; object-fit: cover; opacity: {{p.op}}"></button>
+<div style="position: absolute; top: 8px; left: 8px; display: flex; flex-direction: column; align-items: flex-start; gap: 5px; pointer-events: none">
+<sc-if value="{{p.pair}}" hint-placeholder-val="{{false}}"><div class="dp" style="pointer-events: auto; position: relative; z-index: 3">
+<button type="button" aria-label="{{p.pairName}} : choisir quoi en faire" style="border: 0; background: #1C1B19; color: #FFFFFF; font-size: 13px; font-weight: 700; min-height: 28px; padding: 3px 9px; border-radius: 6px; display: flex; align-items: center; gap: 6px"><svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M1.5 1.5h9v9h-9zM5.5 10.5v4h9v-9h-4" fill="none" stroke="currentColor" stroke-width="1.6"></path></svg>{{p.pairName}}</button>
+<div class="dm" style="position: absolute; top: 100%; left: 0; width: 206px; padding-top: 4px"><div style="background: #FBFAF8; color: #1C1B19; border-radius: 11px; padding: 6px; box-shadow: 0 10px 24px -6px rgba(28,27,25,.55); display: flex; flex-direction: column; gap: 4px">
+<button type="button" onClick="{{p.isDup}}" title="L'équipe verra : Refusée, photo en double" style="width: 100%; min-height: 40px; padding: 6px 10px; border-radius: 8px; font-size: 14px; font-weight: 600; text-align: left; border: 0; background: #A3271B; color: #FFFFFF">Refuser, c'est un doublon</button>
+<button type="button" onClick="{{p.notDup}}" style="width: 100%; min-height: 40px; padding: 6px 10px; border-radius: 8px; font-size: 14px; font-weight: 600; text-align: left; border: 0; background: #E7E4DD; color: #1C1B19">Ce n'est pas un doublon</button></div></div>
+</div></sc-if><sc-if value="{{p.why}}" hint-placeholder-val="{{false}}"><span style="background: #A3271B; color: #FFFFFF; font-size: 13px; font-weight: 700; padding: 4px 9px; border-radius: 6px">Refusée : doublon</span></sc-if>
+</div>
+<sc-if value="{{p.valid}}" hint-placeholder-val="{{false}}"><span role="img" aria-label="Validée" style="position: absolute; top: 8px; right: 8px; width: 30px; height: 30px; border-radius: 15px; background: #1C1B19; color: #FFFFFF; display: flex; align-items: center; justify-content: center"><svg viewBox="0 0 22 22" width="18" height="18" aria-hidden="true" style="display: block; margin: 0"><path d="M4 11l5 5L18 6" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"></path></svg></span></sc-if>
+<sc-if value="{{p.refused}}" hint-placeholder-val="{{false}}"><span role="img" aria-label="Refusée" style="position: absolute; top: 8px; right: 8px; width: 30px; height: 30px; border-radius: 15px; background: #A3271B; color: #FFFFFF; display: flex; align-items: center; justify-content: center"><svg viewBox="0 0 22 22" width="18" height="18" aria-hidden="true" style="display: block; margin: 0"><path d="M5 5l12 12M17 5L5 17" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"></path></svg></span></sc-if>
+<div class="act" style="position: absolute; left: 8px; right: 8px; bottom: 8px; display: flex; justify-content: center; gap: 8px">
+<button type="button" onClick="{{p.no}}" aria-pressed="{{p.refused}}" aria-label="Refuser" title="Refuser" style="width: 48px; height: 44px; border: 2px solid #A3271B; border-radius: 11px; background: {{p.noBg}}; color: {{p.noFg}}"><svg viewBox="0 0 22 22" width="22" height="22" aria-hidden="true" style="display: block; margin: 0 auto"><path d="M5 5l12 12M17 5L5 17" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"></path></svg></button>
+<button type="button" onClick="{{p.yes}}" aria-pressed="{{p.valid}}" aria-label="Valider" title="Valider" style="width: 48px; height: 44px; border: 2px solid #1C1B19; border-radius: 11px; background: {{p.yesBg}}; color: {{p.yesFg}}"><svg viewBox="0 0 22 22" width="22" height="22" aria-hidden="true" style="display: block; margin: 0 auto"><path d="M4 11l5 5L18 6" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"></path></svg></button>
+</div>
+</div>
+</sc-for>
+</div>
+</div>
+<aside aria-label="Décision" style="flex: 1 0 270px; box-sizing: border-box; background: #FBFAF8; border-radius: 18px; box-shadow: 0 1px 0 #FFFFFF inset, 0 1px 2px rgba(40,36,30,.10), 0 18px 40px -22px rgba(40,36,30,.28); padding: 18px; display: flex; flex-direction: column; gap: 14px">
+<div><div style="color: #55524C">{{current}}</div><div style="font-size: 34px; font-weight: 700; line-height: 1.15">{{points}} pts</div><div style="color: #55524C">{{calc}}</div></div>
+
+<sc-if value="{{bonus}}" hint-placeholder-val="{{true}}"><div style="display: flex; gap: 12px; align-items: flex-start; border-top: 1px solid #E7E4DD; padding-top: 14px"><input id="gb" type="checkbox" checked="{{given}}" onChange="{{setGiven}}" style="flex: none; width: 24px; height: 24px; accent-color: #1C1B19"><label for="gb"><strong>Bonus, + {{bonusMax}} pts</strong><span style="display: block; color: #45423C">{{btext}}</span></label></div></sc-if>
+<div style="border-top: 1px solid #E7E4DD; padding-top: 14px"><h2 style="margin: 0 0 8px; font-size: 19px; font-family: Newsreader, 'Iowan Old Style', Georgia, serif; font-weight: 500; letter-spacing: -.015em">Sur cette mission</h2>
+<sc-for list="{{teams}}" as="t" hint-placeholder-count="6"><div style="display: grid; grid-template-columns: 72px 1fr 32px; align-items: center; gap: 8px; min-height: 30px; font-weight: {{t.barWeight}}"><span>{{t.name}}</span><span aria-hidden="true" style="height: 10px; background: #E7E4DD"><span style="display: block; height: 10px; width: {{t.bar}}; background: {{t.barBg}}"></span></span><span style="text-align: right">{{t.pts}}</span></div></sc-for></div>
+</aside>
+</div>
+</div>
+</sc-if>
+</main>
+<sc-if value="{{zoomed}}" hint-placeholder-val="{{false}}">
+<div role="dialog" aria-modal="true" aria-label="Photo agrandie" style="position: fixed; inset: 0; z-index: 5; box-sizing: border-box; background: #1C1B19; color: #FFFFFF; padding: 20px 28px; display: flex; flex-direction: column; gap: 16px">
+<div style="display: flex; justify-content: space-between; align-items: center; gap: 16px"><div><strong style="font-size: 18px">{{title}}</strong><div style="color: #D3CFC6">{{current}}, {{zoomPos}}</div></div><button type="button" onClick="{{closeZoom}}" style="min-height: 48px; padding: 0 18px; border: 1px solid #77736A; border-radius: 11px; background: transparent; color: #FFFFFF; font-weight: 600">Fermer</button></div>
+<div style="flex: 1; min-height: 0; display: flex; align-items: center; justify-content: center"><div style="width: 100%; max-width: 1180px"><sc-if value="{{single}}" hint-placeholder-val="{{true}}"><img src="{{z.src}}" alt="Photo envoyée par l'équipe" style="display: block; width: 100%"></sc-if><sc-if value="{{z.pair}}" hint-placeholder-val="{{false}}"><div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 18px"><figure style="margin: 0"><img src="{{z.src}}" alt="Photo à corriger" style="display: block; width: 100%; box-sizing: border-box; border: 4px solid #F0561D"><figcaption style="padding-top: 8px; font-weight: 600">Photo en cours</figcaption></figure><figure style="margin: 0"><img src="{{z.twin}}" alt="Photo ressemblante" style="display: block; width: 100%; box-sizing: border-box; border: 4px solid #55524C"><figcaption style="padding-top: 8px">{{z.twinText}}</figcaption></figure></div><div style="display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; padding-top: 14px"><button type="button" onClick="{{z.notDup}}" style="min-height: 44px; padding: 0 18px; border: 1px solid #8E8A81; border-radius: 11px; background: transparent; color: #FFFFFF; font-weight: 600">Ce n'est pas un doublon</button><button type="button" onClick="{{z.isDup}}" style="min-height: 44px; padding: 0 18px; border: 0; border-radius: 11px; background: #A3271B; color: #FFFFFF; font-weight: 600">Refuser, c'est un doublon</button></div></sc-if><div style="min-height: 24px; padding-top: 10px; text-align: center; color: #FFB899; font-weight: 600">{{zoomNote}}</div></div></div>
+<div style="display: flex; flex-wrap: wrap; justify-content: center; gap: 12px">
+<button type="button" onClick="{{zoomPrev}}" style="min-height: 48px; padding: 0 18px; border: 1px solid #77736A; border-radius: 11px; background: transparent; color: #FFFFFF; font-weight: 600">Précédente</button>
+<button type="button" onClick="{{z.no}}" style="min-height: 52px; min-width: 150px; border: 0; border-radius: 11px; background: #FFFFFF; color: #A3271B; font-weight: 700; font-size: 16px">Refuser</button>
+<button type="button" onClick="{{z.yes}}" style="min-height: 52px; min-width: 150px; border: 0; border-radius: 11px; background: #DAD6CD; color: #1C1B19; font-weight: 700; font-size: 16px">Valider</button>
+<button type="button" onClick="{{zoomNext}}" style="min-height: 48px; padding: 0 18px; border: 1px solid #77736A; border-radius: 11px; background: transparent; color: #FFFFFF; font-weight: 600">Suivante</button>
+</div>
+</div>
+</sc-if>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"tab":{"editor":"enum","options":["redaction","correction"],"default":"redaction"},"$preview":{"width":1440,"height":1260}}'>
+class Component extends DCLogic {
+  constructor(props) {
+    super(props);
+    const S = ['1. La Clayette', '2. Charolles', '3. Paray', 'Fil rouge'];
+    const m = (s, title, pts, type, done, x) => ({ session: S[s], title, pts, types: type.split('+'), mode: 'Un type au choix', check: type === 'Nombre' || type === 'Texte' ? 'Automatique' : 'Manuelle', start: done, desc: '', note: '', who: 'Une personne', rep: false, max: 1, bonus: false, btext: '', bkind: 'Une fois', bpts: 10, bmax: 1, answer: '', ...x });
+    this.state = { sel: 16, zoom: null, tab: props.tab || 'redaction', team: {}, refused: {}, given: {}, ms: [
+      m(0, 'Épelle-moi la ville', 10, 'Photo', 6, { rep: true, max: 6, bonus: true, bpts: 40, btext: 'Toutes les lettres demandées', desc: 'Écrivez LA CLAYETTE avec des noms de rues. Une photo par lettre.' }),
+      m(0, 'La grue humaine', 30, 'Photo', 6, { who: "Toute l'équipe", desc: 'Formez une grue avec vos corps, avec un mât et une flèche.' }),
+      m(0, "L'orteil dans le lac", 30, 'Photo', 6, { bonus: true, btext: 'Par personne supplémentaire', bkind: 'Par personne', bmax: 3, desc: 'Un volontaire trempe son orteil dans le lac. Photo obligatoire, grimace conseillée.' }),
+      m(0, 'Les rues-dates', 40, 'Nombre', 6, { answer: '6159', desc: 'Deux rues de La Clayette portent une date complète. Combien de jours les séparent ?' }),
+      m(0, 'Le cheval disparu', 20, 'Photo', 6, { desc: "Retrouvez l'endroit exact où il se dressait et remplacez-le." }),
+      m(0, 'Où va-t-on ?', 10, 'Texte', 6, { answer: 'Charolles', desc: "Je suis à 16 km d'ici et à 29 km de Cluny. Qui suis-je ?" }),
+      m(1, 'La petite Venise', 10, 'Photo', 4, { rep: true, max: 10, who: "Toute l'équipe", bonus: true, btext: "Toute l'équipe rame comme des gondoliers", bkind: "Si toute l'équipe le fait", desc: "Photographiez l'équipe sur les ponts de la ville : une photo par pont." }),
+      m(1, 'Le perroquet de bois', 30, 'Photo', 6, { desc: 'Trouvez la rue du perroquet et rejouez la scène.' }),
+      m(1, 'La ronde', 50, 'Vidéo', 6, { who: "Toute l'équipe", desc: 'Dansez la carole au pied de la tour.' }),
+      m(1, 'Le concours agricole', 30, 'Vidéo', 6, { desc: 'Présentez votre plus belle charolaise en 15 secondes.' }),
+      m(1, 'Où va-t-on ? (2)', 10, 'Texte', 6, { answer: 'Paray-le-Monial', desc: "Je suis à 12 km d'ici, cap 280°. Qui suis-je ?" }),
+      m(2, 'Les statues vivantes', 30, 'Photo', 1, { bonus: true, btext: 'Chaque membre imite un personnage différent', bkind: "Si toute l'équipe le fait", bpts: 20, desc: "La façade de l'hôtel de ville est couverte de visages sculptés. Choisissez-en un et imitez-le à la perfection." }),
+      m(2, 'Les fausses jumelles', 10, 'Photo', 3, { rep: true, max: 4, desc: "Trouvez jusqu'à 4 différences entre les deux tours." }),
+      m(2, 'Le coffre du marchand', 30, 'Nombre', 6, { answer: '1528', desc: 'Retrouvez le code du coffre grâce à cinq essais ratés.' }),
+      m(2, 'Rendez-vous au 19 mars', 40, 'Photo+Nombre', 6, { who: "Toute l'équipe", bonus: true, btext: 'Trouver le nombre exact de carreaux du mur', mode: 'Tous les types cochés', desc: 'Choisissez un élément du mur et mimez-le tous ensemble.' }),
+      m(3, "La rue, c'est moi !", 10, 'Photo', 0, { rep: true, max: 5, bonus: true, bpts: 20, btext: "Prénom exact d'un membre", desc: "Trouvez une rue qui porte un prénom commençant par la même lettre que celui d'un membre." }),
+      m(3, 'Ça brille chez les voisins', 2, 'Photo', 2, { rep: true, max: 50, bonus: true, bpts: 25, btext: 'La plus belle maison décorée, élue au retour', desc: "Photographiez un maximum de maisons décorées pour Noël. Une photo par maison, avec au moins un membre de l'équipe dessus.", note: 'Restez côté rue. Une maison ne compte qu\'une fois par équipe.' }),
+      m(3, 'On ne rentre pas les mains vides', 30, 'Photo', 6, { desc: 'Rapportez une décoration de Noël pour le sapin.' })
+    ] };
+  }
+  textual(m) { return m.types.includes('Nombre') || m.types.includes('Texte'); }
+  isAuto(m) { return m.check === 'Automatique' && m.types.length > 0 && m.types.every((t) => t === 'Nombre' || t === 'Texte'); }
+  countOf(j, t) { const m = this.state.ms[j], c = [9, 14, 12, 7, 10, 11][t]; return m.rep ? Math.min(c, parseInt(m.max, 10) || 0) : 1 + (t + j) % 3; }
+  verdict(j, t, p) { const m = this.state.ms[j]; return this.state.refused[j + '-' + t + '-' + p] || (t < m.start ? 'ok' : t === 2 && m.rep && p < 4 ? (p === 1 ? 'no' : 'ok') : ''); }
+  restOf(j, t) { let n = 0; for (let p = 0; p < this.countOf(j, t); p++) if (!this.verdict(j, t, p)) n++; return n; }
+  doneOf(j) { return [0, 1, 2, 3, 4, 5].map((t) => this.restOf(j, t) === 0); }
+  renderVals() {
+    const s = this.state, i = s.sel, m = s.ms[i], n = (v) => parseInt(v, 10) || 0;
+    const edit = (k, chk) => (e) => { const v = chk ? e.target.checked : e.target.value; this.setState((q) => ({ ms: q.ms.map((x, j) => j === i ? { ...x, [k]: v } : x) })); };
+    const auto = this.isAuto(m), left = (j) => this.isAuto(s.ms[j]) ? 0 : 6 - this.doneOf(j).filter(Boolean).length;
+    const groups = ['1. La Clayette', '2. Charolles', '3. Paray', 'Fil rouge'].map((name) => ({ name, items: s.ms.map((x, j) => ({ x, j })).filter((o) => o.x.session === name).map(({ x, j }, q, a) => ({ name: x.title, on: j === i, todo: left(j) || '', num: j + 1, ring: j === i ? '#1C1B19' : '#1C1B19', ringLine: j === i ? '#1C1B19' : '#8FB3B5', numFg: '#FFFFFF', link: a[q + 1] ? '#5F8A8D' : 'transparent', pill: left(j) ? '#F0561D' : 'transparent', aria: left(j) ? left(j) + ' équipes à corriger' : 'corrigée', bg: j === i ? '#FBFAF8' : 'transparent', fg: '#1C1B19', shadow: j === i ? '0 1px 3px rgba(40,36,30,.22)' : 'none', weight: j === i ? 600 : 400, pick: () => this.setState({ sel: j }) })) })).filter((g) => g.items.length);
+    const bonusMax = m.bonus ? n(m.bpts) * (m.bkind === 'Par personne' ? n(m.bmax) : 1) : 0, base = n(m.pts) * (m.rep ? n(m.max) : 1);
+    const done = this.doneOf(i), firstTodo = done.findIndex((d) => !d), team = s.team[i] ?? (firstTodo < 0 ? 0 : firstTodo);
+    const counts = [0, 1, 2, 3, 4, 5].map((t) => this.countOf(i, t));
+    const teamPts = counts.map((c, t) => { let k = 0; for (let p = 0; p < c; p++) if (this.verdict(i, t, p) === 'ok') k++; return (m.rep ? k * n(m.pts) : k ? n(m.pts) : 0) + (s.given[i + '-' + t] ? bonusMax : 0); }), topPts = Math.max(1, ...teamPts);
+    const key = (p) => i + '-' + team + '-' + p;
+    const pics = ['608eedd63714be7d6ae3040fd592e312', '61fdf15c25d63bfef2f8747350be3210', '6f11a984af54713e30040d5f613c74f9', '70a66e0e4bfc229e527abf7a48038cb2', '8a6382483d6ba66e715bfe27e0c2d8ac', '88f4517853b9d037e23b5eefb514d9d3', '4b1c498d66d5f6793d69671fb6c78324', 'cc3aa2addb11d9f1cbf1bb0effc2e2fb'];
+    const photos = Array.from({ length: counts[team] }, (_, p) => {
+      const mate = m.rep ? ({ 4: 6, 5: 5, 8: 10, 9: 9 })[p] : 0, num = p > 6 ? 2 : 1, pk = i + '-' + team + '-d' + num, choice = (s.dup || {})[pk], settled = choice === 'non' || (choice !== undefined && this.verdict(i, team, choice) === 'no'), valide = mate && mate <= counts[team] && !settled;
+      const d = p === 5 || p === 9, k = (d ? p - 1 : p) + team, v = this.verdict(i, team, p), r = v === 'no', y = v === 'ok';
+      const set = (w) => () => this.setState((q) => ({ team: { ...q.team, [i]: team }, refused: { ...q.refused, [key(p)]: w }, zoom: q.zoom === null ? null : p + 1 < counts[team] ? p + 1 : null }));
+      return { src: '/_blob/' + pics[k % 8], op: r ? 0.45 : y ? 0.7 : 1, line: v ? '#D3CFC6' : '#F0561D', d: d && !v, v, pending: !v, pair: !!valide, pairName: valide ? 'Doublon ' + num : '', why: choice === p && r, notDup: () => this.setState((q) => ({ dup: { ...q.dup, [pk]: 'non' } })), isDup: () => { this.setState((q) => ({ dup: { ...q.dup, [pk]: p } })); set('no')(); }, twin: valide ? '/_blob/' + pics[k % 8] : '', twinText: valide ? 'L\'autre : ' + ({ ok: 'validée', no: 'refusée' }[this.verdict(i, team, mate - 1)] || 'à vérifier') : '', refused: r, valid: y,
+        noBg: r ? '#A3271B' : '#FFFFFF', noFg: r ? '#FFFFFF' : '#A3271B', yesBg: y ? '#1C1B19' : '#FFFFFF', yesFg: y ? '#FFFFFF' : '#1C1B19',
+        aria: 'Agrandir la photo ' + (p + 1) + (r ? ', refusée' : y ? ', validée' : ', à vérifier') + (d ? ', doublon possible' : ''), no: set('no'), yes: set('ok'), zoom: () => this.setState({ zoom: p }) };
+    });
+    const ok = photos.filter((p) => p.valid).length, rest = photos.filter((p) => p.pending).length, z = photos[s.zoom], given = !!s.given[i + '-' + team];
+    const basePts = m.rep ? ok * n(m.pts) : ok ? n(m.pts) : 0, doneN = done.filter(Boolean).length;
+    const pairs = photos.filter((p) => p.pair).length / 2, onlyDup = !!s.onlyDup && pairs > 0;
+    const kinds = m.types.join(m.mode === 'Tous les types cochés' ? ' + ' : ' ou ');
+    return { groups, ...m, context: m.session + (auto ? ', correction automatique' : ''), auto, media: m.types.includes('Photo') || m.types.includes('Vidéo'), multi: m.types.length > 1, canAuto: this.textual(m), textAuto: this.textual(m) && m.check === 'Automatique',
+      checkLabel: m.types.length > 1 ? 'Correction du texte' : 'Correction', setMode: edit('mode'), setCheck: edit('check'),
+      typeOpts: ['Photo', 'Vidéo', 'Texte', 'Nombre', 'Position GPS'].map((name) => { const on = m.types.includes(name); return { name, on, bg: on ? '#DAD6CD' : '#FFFFFF', line: on ? '#1C1B19' : '#A29D92', toggle: () => { const types = on ? m.types.filter((t) => t !== name) : [...m.types, name]; if (types.length) this.setState((q) => ({ ms: q.ms.map((x, j) => j === i ? { ...x, types } : x) })); } }; }), perPerson: m.bkind === 'Par personne', hasNote: !!m.note,
+      isWrite: s.tab === 'redaction', isFix: s.tab === 'correction', showFix: s.tab === 'correction' && !auto, showAuto: s.tab === 'correction' && auto,
+      writeLine: s.tab === 'redaction' ? '#1C1B19' : 'transparent', fixLine: s.tab === 'correction' ? '#1C1B19' : 'transparent', fixCount: auto ? 'auto' : doneN + ' / 6',
+      goWrite: () => this.setState({ tab: 'redaction' }), goFix: () => this.setState({ tab: 'correction' }),
+      ptsLabel: m.rep ? 'Points par réponse' : 'Points de base', bonusMax, total: base + bonusMax,
+      totalCalc: (m.rep ? n(m.max) + ' × ' + n(m.pts) + ' pts' : base + ' pts de base') + (bonusMax ? ' + ' + bonusMax + ' de bonus' : ''),
+      expect: m.rep ? kinds + ', 0 / ' + n(m.max) + ' envoyées, ' + n(m.pts) + ' pts chacune' : kinds + ', ' + n(m.pts) + ' pts',
+      setTitle: edit('title'), setSession: edit('session'), setDesc: edit('desc'), setNote: edit('note'), setWho: edit('who'), setAnswer: edit('answer'), setPts: edit('pts'), setRep: edit('rep', true), setMax: edit('max'), setBonus: edit('bonus', true), setBtext: edit('btext'), setBkind: edit('bkind'), setBpts: edit('bpts'), setBmax: edit('bmax'),
+      photos, shown: onlyDup ? photos.filter((p) => p.pair) : photos, hasPairs: pairs > 0, onlyDup, single: !(z || photos[0] || {}).pair, dupLabel: onlyDup ? 'Voir toutes les photos' : pairs + (pairs > 1 ? ' doublons possibles' : ' doublon possible'), dupBg: onlyDup ? '#1C1B19' : 'transparent', dupFg: onlyDup ? '#FFFFFF' : '#1C1B19', toggleDup: () => this.setState({ onlyDup: !s.onlyDup }),
+      teams: counts.map((c, t) => ({ name: 'Équipe ' + (t + 1), on: t === team, rest: this.restOf(i, t) || null, state: done[t] ? 'corrigée' : this.restOf(i, t) + ' photos à vérifier', bg: t === team ? '#1C1B19' : done[t] ? '#D3CFC6' : '#FBFAF8', fg: t === team ? '#FFFFFF' : '#1C1B19', line: t === team ? '#1C1B19' : '#C6C1B6', pts: teamPts[t], bar: Math.round(teamPts[t] / topPts * 100) + '%', barBg: t === team ? '#1C1B19' : '#AAA499', barWeight: t === team ? 700 : 400, pick: () => this.setState({ team: { ...s.team, [i]: t } }) })),
+      summary: rest ? rest + ' à vérifier sur ' + photos.length : 'Tout est vérifié', sumBg: rest ? '#F0561D' : '#DAD6CD',
+      z: z || photos[0], zoomed: !!z, zoomPos: 'photo ' + ((s.zoom || 0) + 1) + ' sur ' + photos.length, zoomNote: !z ? '' : z.why ? 'Refusée : doublon. L\'équipe voit cette raison.' : z.refused ? 'Refusée' : z.valid ? 'Validée' : 'À vérifier',
+      closeZoom: () => this.setState({ zoom: null }), zoomPrev: () => this.setState({ zoom: ((s.zoom || 0) + photos.length - 1) % photos.length }), zoomNext: () => this.setState({ zoom: ((s.zoom || 0) + 1) % photos.length }),
+      current: 'Équipe ' + (team + 1), points: basePts + (given ? bonusMax : 0), calc: (m.rep ? ok + ' × ' + n(m.pts) + ' pts' : basePts + ' pts de base') + (given ? ' + ' + bonusMax + ' de bonus' : ''),
+      given, setGiven: (e) => this.setState({ given: { ...s.given, [i + '-' + team]: e.target.checked } }) };
+  }
+}
+</script>
+</body>
+</html>

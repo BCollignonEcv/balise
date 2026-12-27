@@ -7,6 +7,26 @@ export const MEDIA_LIMITS = {
   /** Photos : redimensionnées côté navigateur avant l'envoi. */
   photoMaxSize: 1920,
   photoQuality: 0.8,
+  /** Au-delà, on renonce à compresser la photo. */
+  photoTimeoutMs: 30_000,
+  /** Photo impossible à compresser : envoyée telle quelle jusqu'à ce poids. */
+  maxOriginalPhotoBytes: 15 * 1024 * 1024,
+}
+
+/** Type d'une photo, déduit du nom quand le navigateur ne le donne pas. Null si ce n'en est pas une. */
+export function photoMime(file: File): string | null {
+  if (file.type) return file.type.startsWith('image/') ? file.type : null
+  const ext = file.name.split('.').pop()?.toLowerCase() ?? ''
+  return ({ jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', webp: 'image/webp', heic: 'image/heic', heif: 'image/heif' } as Record<string, string>)[ext] ?? null
+}
+
+/** Rejette si la promesse n'aboutit pas à temps. */
+export function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {
+  let timer: ReturnType<typeof setTimeout>
+  const timeout = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new Error('timeout')), ms)
+  })
+  return Promise.race([promise, timeout]).finally(() => clearTimeout(timer))
 }
 
 export const SUBMISSIONS_BUCKET = 'submissions'

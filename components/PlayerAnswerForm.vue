@@ -7,7 +7,16 @@ const props = defineProps<{
   mission: Mission
   gameId: string
   teamId: string
+  gameCode: string
+  /** L'envoi n'est plus possible (ex. : un coéquipier vient de répondre) : pourquoi. */
+  blockedReason: string | null
 }>()
+
+/**
+ * Une réponse est en préparation (ou des fichiers sont attendus) : la page garde alors le
+ * formulaire affiché même si l'envoi n'est plus possible, pour ne rien perdre sans le dire.
+ */
+const draft = defineModel<boolean>('draft', { default: false })
 
 const emit = defineEmits<{ submitted: [result: SubmitResult] }>()
 
@@ -26,30 +35,40 @@ const galleryAccept = computed(() =>
 
 /* ---- Fichiers ---- */
 const files = ref<DraftFile[]>([])
-const preparing = ref(false)
+/** Photo en cours de préparation, ex. { current: 2, total: 5 }. */
+const preparing = ref<{ current: number; total: number } | null>(null)
+/** Sélecteur ouvert : des fichiers peuvent encore arriver. */
+const awaitingFiles = ref(false)
+const nothingReceived = ref(false)
 const fileErrors = ref<string[]>([])
-
-const photoInput = ref<HTMLInputElement | null>(null)
-const videoInput = ref<HTMLInputElement | null>(null)
-const galleryInput = ref<HTMLInputElement | null>(null)
 
 async function prepareFile(file: File): Promise<DraftFile | string> {
   const isVideo = file.type.startsWith('video/')
-  const isImage = file.type.startsWith('image/') || /\.(heic|heif)$/i.test(file.name)
+  const imageMime = photoMime(file)
 
-  if (isImage && accepts.value.photo) {
+  if (imageMime && accepts.value.photo) {
     try {
-      const { blob, width, height } = await compressImage(file, {
-        maxSize: MEDIA_LIMITS.photoMaxSize,
-        quality: MEDIA_LIMITS.photoQuality,
-      })
+      const { blob, width, height } = await withTimeout(
+        compressImage(file, { maxSize: MEDIA_LIMITS.photoMaxSize, quality: MEDIA_LIMITS.photoQuality }),
+        MEDIA_LIMITS.photoTimeoutMs,
+      )
       return {
         id: randomId(), kind: 'photo', blob, mime: blob.type || 'image/jpeg', name: file.name,
         previewUrl: URL.createObjectURL(blob), width, height, duration: null,
       }
     }
     catch {
-      return `« ${file.name} » : format de photo non pris en charge.`
+      // Compression impossible (mémoire, délai…) : l'original part tel quel si l'organisateur pourra le lire.
+      if (!['image/jpeg', 'image/png', 'image/webp'].includes(imageMime)) {
+        return `« ${file.name} » : format de photo non pris en charge.`
+      }
+      if (file.size > MEDIA_LIMITS.maxOriginalPhotoBytes) {
+        return `« ${file.name} » : photo trop lourde pour ce téléphone (${formatBytes(file.size)}). Essaie avec une autre.`
+      }
+      return {
+        id: randomId(), kind: 'photo', blob: file, mime: imageMime, name: file.name,
+        previewUrl: URL.createObjectURL(file), width: null, height: null, duration: null,
+      }
     }
   }
 
@@ -70,26 +89,41 @@ async function prepareFile(file: File): Promise<DraftFile | string> {
   return `« ${file.name} » : ce type de fichier n’est pas accepté pour cette mission.`
 }
 
-async function onFilesPicked(event: Event) {
-  const input = event.target as HTMLInputElement
-  const picked = [...(input.files ?? [])]
-  input.value = ''
-  if (!picked.length) return
+function onPickerClosed() {
+  awaitingFiles.value = false
+  nothingReceived.value = true
+}
 
+async function onFilesPicked(picked: File[]) {
+  awaitingFiles.value = false
+  nothingReceived.value = false
   fileErrors.value = []
   const room = MEDIA_LIMITS.maxFiles - files.value.length
   if (picked.length > room) {
     fileErrors.value.push(`Maximum ${MEDIA_LIMITS.maxFiles} fichiers par réponse.`)
   }
 
-  preparing.value = true
-  for (const file of picked.slice(0, Math.max(0, room))) {
-    const result = await prepareFile(file)
-    if (typeof result === 'string') fileErrors.value.push(result)
-    else files.value.push(result)
+  const batch = picked.slice(0, Math.max(0, room))
+  try {
+    for (const [index, file] of batch.entries()) {
+      preparing.value = { current: index + 1, total: batch.length }
+      const result = await prepareFile(file)
+      if (typeof result === 'string') fileErrors.value.push(result)
+      else files.value.push(result)
+    }
   }
-  preparing.value = false
+  finally {
+    preparing.value = null
+  }
 }
+
+const pickerProps = computed(() => ({
+  disabled: submitting.value || !!preparing.value,
+  onOpen: () => { awaitingFiles.value = true },
+  onPick: onFilesPicked,
+  onCancel: onPickerClosed,
+  onNoresponse: () => { nothingReceived.value = true },
+}))
 
 function removeFile(id: string) {
   const file = files.value.find(f => f.id === id)
@@ -164,8 +198,12 @@ const submitError = ref<string | null>(null)
 
 const hasAnswer = computed(() => files.value.length > 0 || !!text.value.trim() || !!position.value)
 
+watchEffect(() => {
+  draft.value = hasAnswer.value || awaitingFiles.value || !!preparing.value || submitting.value
+})
+
 async function send() {
-  if (!hasAnswer.value || submitting.value) return
+  if (!hasAnswer.value || submitting.value || props.blockedReason) return
   submitting.value = true
   submitError.value = null
   try {
@@ -196,6 +234,8 @@ function reset() {
   position.value = null
   comment.value = ''
   fileErrors.value = []
+  awaitingFiles.value = false
+  nothingReceived.value = false
 }
 
 onBeforeUnmount(() => {
@@ -212,30 +252,36 @@ const commentPlaceholder = computed(() =>
     <!-- Photo / vidéo -->
     <template v-if="acceptsMedia">
       <div class="capture" :class="{ 'capture--double': accepts.photo && accepts.video }">
-        <button v-if="accepts.photo" type="button" class="capture__btn" :disabled="submitting" @click="photoInput?.click()">
+        <PlayerFilePicker v-if="accepts.photo" accept="image/*" camera v-bind="pickerProps">
           <Camera :size="28" aria-hidden="true" />
           Prendre une photo
-        </button>
-        <button v-if="accepts.video" type="button" class="capture__btn" :disabled="submitting" @click="videoInput?.click()">
+        </PlayerFilePicker>
+        <!-- Caméra non forcée pour la vidéo : certains appareils l'ouvrent alors en mode photo
+             uniquement. Sans cela, le téléphone propose « Prendre une vidéo ». -->
+        <PlayerFilePicker v-if="accepts.video" accept="video/*" v-bind="pickerProps">
           <Video :size="28" aria-hidden="true" />
           Filmer une vidéo
-        </button>
+        </PlayerFilePicker>
       </div>
-      <AppButton variant="outline" block :disabled="submitting" @click="galleryInput?.click()">
+      <PlayerFilePicker :accept="galleryAccept" variant="outline" multiple v-bind="pickerProps">
         <Images :size="18" aria-hidden="true" /> Choisir dans la galerie
-      </AppButton>
+      </PlayerFilePicker>
       <p v-if="accepts.video" class="hint">
         Vidéo : choisis « Prendre une vidéo » (ou la caméra) dans le menu qui s’ouvre.
         {{ MEDIA_LIMITS.maxVideoSeconds }} s et {{ formatBytes(MEDIA_LIMITS.maxVideoBytes) }} maximum.
       </p>
 
-      <input ref="photoInput" class="visually-hidden" type="file" accept="image/*" capture="environment" tabindex="-1" @change="onFilesPicked">
-      <!-- Pas d'attribut capture pour la vidéo : certains appareils ouvrent alors la caméra
-           en mode photo uniquement. Sans lui, le téléphone propose « Prendre une vidéo ». -->
-      <input ref="videoInput" class="visually-hidden" type="file" accept="video/*" tabindex="-1" @change="onFilesPicked">
-      <input ref="galleryInput" class="visually-hidden" type="file" :accept="galleryAccept" multiple tabindex="-1" @change="onFilesPicked">
-
-      <p v-if="preparing" class="hint">Préparation des fichiers…</p>
+      <p v-if="preparing" class="hint" role="status">
+        Préparation<template v-if="preparing.total > 1"> {{ preparing.current }} / {{ preparing.total }}</template>…
+      </p>
+      <div v-if="nothingReceived" class="nothing" role="status">
+        <p class="nothing__title">Aucun fichier reçu pour l’instant.</p>
+        <p>
+          Une photo stockée sur iCloud peut mettre du temps à arriver : ouvre-la d’abord dans l’appli Photos.
+          Si rien ne s’ouvre quand tu appuies, essaie l’autre bouton, ou un autre navigateur (Safari sur iPhone).
+        </p>
+      </div>
+      <PlayerBrowserNotice :code="gameCode" joined />
       <ul v-if="fileErrors.length" class="errors">
         <li v-for="err in fileErrors" :key="err">{{ err }}</li>
       </ul>
@@ -304,9 +350,12 @@ const commentPlaceholder = computed(() =>
       </div>
     </div>
 
+    <p v-if="blockedReason && !submitting" class="nothing" role="alert">
+      {{ blockedReason }} Ce que tu as préparé ici n’a pas été envoyé.
+    </p>
     <p v-if="submitError" class="form-error" role="alert">{{ submitError }}</p>
 
-    <AppButton type="submit" size="lg" block :disabled="!hasAnswer || preparing || locating" :loading="submitting">
+    <AppButton type="submit" size="lg" block :disabled="!hasAnswer || !!preparing || locating || !!blockedReason" :loading="submitting">
       {{ submitting ? 'Envoi…' : 'Envoyer la réponse' }}
     </AppButton>
   </form>
@@ -350,6 +399,18 @@ const commentPlaceholder = computed(() =>
 
 .capture__btn--full {
   width: 100%;
+}
+
+.nothing {
+  padding: var(--space-3) var(--space-4);
+  border-radius: var(--radius-md);
+  background: var(--status-pending-bg);
+  color: var(--status-pending-fg);
+  font-size: 0.9375rem;
+}
+
+.nothing__title {
+  font-weight: 700;
 }
 
 .hint {
