@@ -30,7 +30,7 @@ Ouvre la mission, prépare ta réponse dans « Ta réponse », puis envoie-la. U
 
 | Type | Comment répondre | Limites |
 | --- | --- | --- |
-| Photo | Prendre une photo ou choisir dans la galerie | 6 fichiers par réponse |
+| Photo | Prendre une photo ou choisir dans la galerie | Nombre affiché dans la mission (« 2 / 5 photos envoyées ») |
 | Vidéo | Choisir « Prendre une vidéo » dans le menu qui s’ouvre | 60 s et 50 Mo par vidéo |
 | Texte | Écrire la réponse dans le champ prévu | Majuscules, accents et espaces en trop ne comptent pas |
 | Position GPS | Appuyer sur « Envoyer ma position » sur place | Autoriser la localisation dans le navigateur |
@@ -49,7 +49,7 @@ Selon la mission, ta réponse est vérifiée automatiquement ou par l’organisa
 - **Position imprécise** : si le GPS du téléphone est trop approximatif, la réponse reste en attente et l’organisateur tranche.
 - **Bonus** : il est toujours vérifié par l’organisateur, après la validation de la mission.
 
-L’historique en bas de chaque mission montre toutes les réponses de l’équipe, qui les a envoyées et les points gagnés. L’onglet **Équipe** détaille le score mission par mission, y compris les éventuels ajustements de l’organisateur.
+Toute l’équipe complète la même réponse : chacun peut y ajouter ses photos. « Envoyé par l’équipe », en bas de la mission, montre chaque photo avec son statut. Tant qu’une photo n’est pas corrigée, tu peux la retirer. Une photo refusée libère une place pour en envoyer une autre. L’onglet **Équipe** détaille le score mission par mission, y compris les éventuels ajustements de l’organisateur.
 
 ## Fil rouge, sessions et missions clés
 

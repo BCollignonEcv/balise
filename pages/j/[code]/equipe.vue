@@ -31,7 +31,7 @@ const score = computed(() => teamScore(data.value.missions, data.value.submissio
 const breakdown = computed(() =>
   data.value.missions
     .map((mission) => {
-      const validated = data.value.submissions.filter(s => s.mission_id === mission.id && s.status === 'validated')
+      const validated = data.value.submissions.filter(s => s.mission_id === mission.id && validationsOf(s) > 0)
       const count = validated.reduce((sum, s) => sum + validationsOf(s), 0)
       const base = count * mission.base_points
       const bonus = validated.reduce((sum, s) => sum + s.bonus_count * (mission.bonus_points ?? 0), 0)

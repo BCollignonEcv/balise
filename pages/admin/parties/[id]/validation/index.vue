@@ -1,9 +1,9 @@
 <script setup lang="ts">
-// /validation sans équipe : renvoie vers la vue globale, qui liste les équipes.
+// /validation sans équipe : renvoie vers la partie, qui liste les équipes.
 definePageMeta({ layout: 'partie' })
 
 const route = useRoute()
-await navigateTo(`/admin/parties/${route.params.id}/soumissions`, { replace: true })
+await navigateTo(`/admin/parties/${route.params.id}`, { replace: true })
 </script>
 
 <template>

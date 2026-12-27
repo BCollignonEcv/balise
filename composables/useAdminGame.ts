@@ -1,5 +1,5 @@
 import type { RealtimeChannel } from '@supabase/supabase-js'
-import type { Game, GameSession, Mission } from '~/types/database'
+import type { AnswerItem, Game, GameSession, Mission, TeamSubmission } from '~/types/database'
 
 type NavMission = Pick<Mission, 'id' | 'title' | 'session_id' | 'is_key'>
 
@@ -8,8 +8,8 @@ interface AdminGameState {
   game: Game | null
   missions: NavMission[]
   sessions: GameSession[]
-  /** Réponses à traiter : une ligne par réponse. */
-  pending: { mission_id: string; team_id: string }[]
+  /** Équipes et missions où il reste des réponses à valider. */
+  pending: (Pick<TeamSubmission, 'mission_id' | 'bonus_state'> & { items: Pick<AnswerItem, 'status'>[] })[]
   loaded: boolean
   error: string | null
 }
@@ -56,7 +56,7 @@ export function useAdminGame() {
       supabase.from('games').select('*').eq('id', id).maybeSingle(),
       supabase.from('missions').select('id, title, session_id, is_key').eq('game_id', id).order('position').order('created_at'),
       supabase.from('game_sessions').select('*').eq('game_id', id),
-      supabase.from('submissions').select('mission_id, team_id').eq('game_id', id).or('status.eq.pending,bonus_state.eq.pending'),
+      supabase.from('submissions').select('mission_id, bonus_state, items:answer_items(status)').eq('game_id', id).or('status.eq.pending,bonus_state.eq.pending'),
     ])
     if (state.value.id !== id) return // partie changée entre-temps
     const error = gameRes.error ?? missionsRes.error ?? sessionsRes.error ?? pendingRes.error
@@ -67,7 +67,7 @@ export function useAdminGame() {
     state.value.game = gameRes.data as Game | null
     state.value.missions = missionsRes.data as NavMission[]
     state.value.sessions = sortSessions(sessionsRes.data as GameSession[])
-    state.value.pending = pendingRes.data as AdminGameState['pending']
+    state.value.pending = pendingRes.data as unknown as AdminGameState['pending']
     state.value.error = null
     state.value.loaded = true
   }
@@ -104,15 +104,14 @@ export function useAdminGame() {
   const game = computed(() => state.value.game)
   const groups = computed(() => groupMissions(state.value.missions, state.value.sessions, hasSessions(state.value.game, state.value.sessions)))
 
-  /** Nombre d'équipes qui restent à corriger, par mission. */
-  const teamsToReview = computed(() => {
-    const teams = new Map<string, Set<string>>()
-    for (const { mission_id, team_id } of state.value.pending) {
-      if (!teams.has(mission_id)) teams.set(mission_id, new Set())
-      teams.get(mission_id)!.add(team_id)
+  /** Nombre de réponses à valider, par mission (comme dans l'onglet Correction). */
+  const answersToReview = computed(() => {
+    const counts = new Map<string, number>()
+    for (const submission of state.value.pending) {
+      counts.set(submission.mission_id, (counts.get(submission.mission_id) ?? 0) + itemsToReview(submission))
     }
-    return new Map([...teams].map(([id, set]) => [id, set.size]))
+    return counts
   })
 
-  return { state, game, groups, teamsToReview, start, stop, refresh, scheduleRefresh }
+  return { state, game, groups, answersToReview, start, stop, refresh, scheduleRefresh }
 }

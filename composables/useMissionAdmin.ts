@@ -12,6 +12,7 @@ export interface MissionFormValues {
   answer_types: AnswerType[]
   validation_mode: ValidationMode
   max_validations: number
+  max_files: number | null
   bonus_label: string | null
   bonus_points: number | null
   bonus_max: number | null

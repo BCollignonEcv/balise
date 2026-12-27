@@ -28,6 +28,8 @@ export interface SubmitInput {
   position: DraftPosition | null
   comment: string
   files: DraftFile[]
+  /** Fichier enregistré sur le serveur : il peut quitter le formulaire. */
+  onFileSent?: (id: string) => void
 }
 
 export interface SubmitResult {
@@ -53,6 +55,9 @@ const SUBMIT_ERRORS: Record<string, string> = {
   session_not_open: 'Cette mission n’est pas encore ouverte pour ton équipe (session pas commencée ou mission clé non validée).',
   session_closed: 'La session de cette mission est terminée : ta réponse n’a pas été prise en compte.',
   max_reached: 'Cette mission a déjà atteint son nombre maximum de validations (ou une réponse est déjà en attente).',
+  too_many_files: 'Ton équipe a déjà envoyé le nombre maximum de photos pour cette mission. Un coéquipier vient peut-être d’en ajouter.',
+  already_reviewed: 'Trop tard : l’organisateur vient de corriger cet envoi.',
+  item_not_found: 'Cet envoi n’existe plus.',
   empty_answer: 'Ajoute au moins une réponse avant d’envoyer.',
   type_not_allowed: 'Ce type de réponse n’est pas accepté pour cette mission.',
   invalid_media: 'Un fichier joint est invalide. Retire-le et réessaie.',
@@ -122,58 +127,89 @@ export function useSubmitAnswer() {
     })
   }
 
+  async function uploadFile(input: SubmitInput, file: DraftFile, step: string) {
+    const ext = file.kind === 'photo' ? extensionFor(file.mime) : videoExtension(file.mime, file.name)
+    const path = `games/${input.gameId}/teams/${input.teamId}/${input.mission.id}/${randomId()}.${ext}`
+    if (file.kind === 'video') {
+      progress.value = { label: `Envoi de la vidéo${step}…`, percent: 0 }
+      await uploadVideo(path, file, (percent) => {
+        progress.value = { label: `Envoi de la vidéo${step}…`, percent }
+      })
+    }
+    else {
+      progress.value = { label: `Envoi de la photo${step}…`, percent: null }
+      await uploadPhoto(path, file)
+    }
+    return {
+      path,
+      kind: file.kind,
+      mime: file.mime,
+      size_bytes: file.blob.size,
+      width: file.width,
+      height: file.height,
+      duration_s: file.duration,
+    }
+  }
+
+  /** Enregistre des éléments dans la réponse de l'équipe. */
+  async function register(input: SubmitInput, media: { path: string }[], withRest: boolean): Promise<SubmitResult> {
+    const { data, error } = await supabase.rpc('submit_answer', {
+      p_mission_id: input.mission.id,
+      p_text: withRest ? input.text.trim() || null : null,
+      p_lat: withRest ? input.position?.lat ?? null : null,
+      p_lng: withRest ? input.position?.lng ?? null : null,
+      p_accuracy: withRest ? input.position?.accuracy ?? null : null,
+      p_comment: withRest ? input.comment.trim() || null : null,
+      p_media: media,
+    })
+    if (error) {
+      // Fichiers devenus inutiles. Le serveur refuse d'effacer ceux qui sont bien enregistrés.
+      if (media.length) await supabase.storage.from(SUBMISSIONS_BUCKET).remove(media.map(m => m.path)).catch(() => {})
+      throw error
+    }
+    return data as SubmitResult
+  }
+
+  /**
+   * Photos et vidéos seules : enregistrées une par une, pour ne rien perdre de ce qui est
+   * déjà parti si le réseau coupe. Avec un texte ou une position, tout part ensemble.
+   */
   async function submit(input: SubmitInput): Promise<SubmitResult> {
+    const total = input.files.length
+    const step = (index: number) => (total > 1 ? ` ${index + 1} / ${total}` : '')
+    let sent = 0
     try {
-      const folder = `games/${input.gameId}/teams/${input.teamId}/${input.mission.id}`
-      const media: Record<string, unknown>[] = []
-
-      for (const [index, file] of input.files.entries()) {
-        const step = input.files.length > 1 ? ` ${index + 1}/${input.files.length}` : ''
-        const ext = file.kind === 'photo' ? extensionFor(file.mime) : videoExtension(file.mime, file.name)
-        const path = `${folder}/${randomId()}.${ext}`
-
-        if (file.kind === 'video') {
-          progress.value = { label: `Envoi de la vidéo${step}…`, percent: 0 }
-          await uploadVideo(path, file, (percent) => {
-            progress.value = { label: `Envoi de la vidéo${step}…`, percent }
-          })
+      if (total > 0 && !input.text.trim() && !input.position) {
+        let result: SubmitResult | null = null
+        for (const [index, file] of [...input.files].entries()) {
+          const media = await uploadFile(input, file, step(index))
+          result = await register(input, [media], index === 0)
+          sent++
+          input.onFileSent?.(file.id)
         }
-        else {
-          progress.value = { label: `Envoi de la photo${step}…`, percent: null }
-          await uploadPhoto(path, file)
-        }
-
-        media.push({
-          path,
-          kind: file.kind,
-          mime: file.mime,
-          size_bytes: file.blob.size,
-          width: file.width,
-          height: file.height,
-          duration_s: file.duration,
-        })
+        return result!
       }
 
-      progress.value = { label: 'Validation de la réponse…', percent: null }
-      const { data, error } = await supabase.rpc('submit_answer', {
-        p_mission_id: input.mission.id,
-        p_text: input.text.trim() || null,
-        p_lat: input.position?.lat ?? null,
-        p_lng: input.position?.lng ?? null,
-        p_accuracy: input.position?.accuracy ?? null,
-        p_comment: input.comment.trim() || null,
-        p_media: media,
-      })
-      if (error) throw error
-      return data as SubmitResult
+      const media: { path: string }[] = []
+      for (const [index, file] of input.files.entries()) media.push(await uploadFile(input, file, step(index)))
+      progress.value = { label: 'Enregistrement de la réponse…', percent: null }
+      return await register(input, media, true)
     }
     catch (e) {
-      throw new Error(submitErrorMessage(e))
+      const partial = sent ? `${sent} fichier${sent > 1 ? 's' : ''} sur ${total} bien envoyé${sent > 1 ? 's' : ''}. ` : ''
+      throw new Error(partial + submitErrorMessage(e))
     }
     finally {
       progress.value = null
     }
   }
 
-  return { submit, progress }
+  /** Retire un envoi pas encore corrigé. */
+  async function removeItem(itemId: string) {
+    const { data: path, error } = await supabase.rpc('remove_answer_item', { p_item_id: itemId })
+    if (error) throw new Error(submitErrorMessage(error))
+    if (path) await supabase.storage.from(SUBMISSIONS_BUCKET).remove([path as string])
+  }
+
+  return { submit, removeItem, progress }
 }

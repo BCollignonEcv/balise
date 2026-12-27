@@ -30,7 +30,7 @@ export function usePlayerSessions(clock: GameClock) {
 
   function keyValidated(session: GameSession): boolean {
     const key = keyOf(session)
-    return !key || data.value.submissions.some(s => s.mission_id === key.id && s.status === 'validated')
+    return !key || data.value.submissions.some(s => s.mission_id === key.id && validationsOf(s) > 0)
   }
 
   function stateOf(session: GameSession): TeamSessionState {

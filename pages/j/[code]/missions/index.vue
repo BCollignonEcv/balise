@@ -41,7 +41,7 @@ const cards = computed(() =>
       mission,
       session,
       closed,
-      progress: missionProgress(mission, data.value.submissions, gameOver.value || closed),
+      progress: missionProgress(mission, data.value.submissions, gameOver.value || closed, data.value.teamSize),
     }
   }),
 )
@@ -78,7 +78,7 @@ function sessionSection(session: GameSession): Section {
   else if (state === 'locked') subtitle = `Réussis la mission clé « ${key!.title} » pour la débloquer · jusqu’à ${timeLabel(w!.closesAt)}`
   else if (state === 'upcoming') {
     subtitle = w ? `Ouvre ${timeLabel(w.opensAt).includes(' à ') ? 'le ' : 'à '}${timeLabel(w.opensAt)}` : 'À venir'
-    if (key && !data.value.submissions.some(s => s.mission_id === key.id && s.status === 'validated')) {
+    if (key && !data.value.submissions.some(s => s.mission_id === key.id && validationsOf(s) > 0)) {
       subtitle += ' · mission clé à réussir dès maintenant'
     }
   }

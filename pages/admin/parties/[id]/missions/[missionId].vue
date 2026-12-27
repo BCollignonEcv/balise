@@ -1,9 +1,10 @@
 <script setup lang="ts">
 import { Check, Trash2 } from '@lucide/vue'
-import type { Mission, MissionSecret } from '~/types/database'
+import type { MissionSecret } from '~/types/database'
+import type { MissionWithSecret } from '~/composables/useAdminReview'
 import type { MissionFormValues, MissionImageChange } from '~/composables/useMissionAdmin'
 
-definePageMeta({ layout: 'partie', key: route => route.fullPath })
+definePageMeta({ layout: 'partie', key: route => route.path })
 
 const route = useRoute()
 const supabase = useAdminSupabase()
@@ -13,7 +14,7 @@ const { scheduleRefresh } = useAdminGame()
 const { save, remove } = useMissionAdmin(gameId)
 const { sessions, load: loadSessions } = useMissionFormSessions(gameId)
 
-const mission = ref<Mission | null>(null)
+const mission = ref<MissionWithSecret | null>(null)
 const secret = ref<MissionSecret | null>(null)
 const loading = ref(true)
 const loadError = ref<string | null>(null)
@@ -25,6 +26,17 @@ const deleting = ref(false)
 const deleteError = ref<string | null>(null)
 
 useHead(() => ({ title: `${mission.value?.title ?? 'Mission'} · Admin Balise` }))
+
+/* ---- Onglets ---- */
+const review = useMissionReview(gameId, missionId, () => mission.value?.max_validations ?? 1)
+/** Dans l'adresse : conservé en changeant de mission, et accessible par un lien. */
+const isReview = computed(() => route.query.onglet === 'correction')
+const tabs = computed(() => [
+  { label: 'Rédaction', query: {}, active: !isReview.value, count: 0 },
+  { label: 'Correction', query: { onglet: 'correction' }, active: isReview.value, count: pending.value },
+])
+/** Envois à vérifier, toutes équipes confondues : la somme des pastilles des équipes. */
+const pending = computed(() => review.submissions.value.reduce((sum, s) => sum + itemsToReview(s), 0))
 
 const listUrl = `/admin/parties/${gameId}/missions`
 
@@ -38,8 +50,8 @@ async function load() {
   else if (missionRes.error || secretRes.error) loadError.value = friendlyError(missionRes.error ?? secretRes.error)
   else if (!missionRes.data) loadError.value = 'Mission introuvable.'
   else {
-    mission.value = missionRes.data as Mission
     secret.value = secretRes.data as MissionSecret | null
+    mission.value = { ...missionRes.data, secret: secret.value } as MissionWithSecret
   }
   loading.value = false
 }
@@ -88,7 +100,17 @@ onMounted(load)
     <p v-else-if="loadError" class="form-error" role="alert">{{ loadError }}</p>
 
     <template v-else-if="mission">
+      <nav class="tabs" aria-label="Mission">
+        <NuxtLink v-for="t in tabs" :key="t.label" :to="{ query: t.query }" replace class="tab" :class="{ 'is-active': t.active }" :aria-current="t.active ? 'page' : undefined">
+          {{ t.label }}
+          <span v-if="t.count" class="tab__count">{{ t.count }}<span class="visually-hidden"> à vérifier</span></span>
+        </NuxtLink>
+      </nav>
+
+      <AdminMissionReview v-if="isReview" :mission="mission" :review="review" :initial-team="typeof route.query.equipe === 'string' ? route.query.equipe : null" />
+      <!-- Masqué et non retiré : une saisie en cours n'est pas perdue en passant sur Correction -->
       <AdminMissionForm
+        v-show="!isReview"
         :key="version"
         :mission="mission"
         :secret="secret"
@@ -117,6 +139,38 @@ onMounted(load)
   flex-direction: column;
   gap: var(--space-4);
   padding: 0 var(--space-4) var(--space-8);
+}
+
+.tabs {
+  display: flex;
+  gap: 26px;
+  border-bottom: 1px solid #C9C3B6;
+}
+
+.tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 46px;
+  margin-bottom: -1px;
+  border-bottom: 3px solid transparent;
+  color: var(--color-text);
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.tab.is-active {
+  border-bottom-color: var(--color-text);
+}
+
+.tab__count {
+  min-width: 26px;
+  padding: 3px 7px;
+  border-radius: 13px;
+  background: var(--admin-todo);
+  color: #1C1B19;
+  font-size: 0.8125rem;
+  text-align: center;
 }
 
 .empty {

@@ -10,6 +10,8 @@ const props = defineProps<{
   gameCode: string
   /** L'envoi n'est plus possible (ex. : un coéquipier vient de répondre) : pourquoi. */
   blockedReason: string | null
+  /** Photos et vidéos que l'équipe peut encore envoyer. */
+  filesLeft: number
 }>()
 
 /**
@@ -94,16 +96,22 @@ function onPickerClosed() {
   nothingReceived.value = true
 }
 
+let leftAtOpen = 0
+
 async function onFilesPicked(picked: File[]) {
   awaitingFiles.value = false
   nothingReceived.value = false
   fileErrors.value = []
-  const room = MEDIA_LIMITS.maxFiles - files.value.length
+  // Places à l'ouverture du sélecteur : si un coéquipier en a pris une entre-temps, on garde
+  // les photos et on l'explique (voir excess), au lieu de les écarter.
+  const room = Math.max(0, Math.max(props.filesLeft, leftAtOpen) - files.value.length)
   if (picked.length > room) {
-    fileErrors.value.push(`Maximum ${MEDIA_LIMITS.maxFiles} fichiers par réponse.`)
+    fileErrors.value.push(room
+      ? `Il ne reste que ${room} place${room > 1 ? 's' : ''} : les fichiers suivants n’ont pas été ajoutés.`
+      : 'Ton équipe a atteint le nombre maximum de photos pour cette mission.')
   }
 
-  const batch = picked.slice(0, Math.max(0, room))
+  const batch = picked.slice(0, room)
   try {
     for (const [index, file] of batch.entries()) {
       preparing.value = { current: index + 1, total: batch.length }
@@ -117,9 +125,15 @@ async function onFilesPicked(picked: File[]) {
   }
 }
 
+/** Fichiers prêts en trop : un coéquipier en a envoyé entre-temps. */
+const excess = computed(() => (submitting.value ? 0 : Math.max(0, files.value.length - props.filesLeft)))
+
 const pickerProps = computed(() => ({
-  disabled: submitting.value || !!preparing.value,
-  onOpen: () => { awaitingFiles.value = true },
+  disabled: submitting.value || !!preparing.value || files.value.length >= props.filesLeft,
+  onOpen: () => {
+    awaitingFiles.value = true
+    leftAtOpen = props.filesLeft
+  },
   onPick: onFilesPicked,
   onCancel: onPickerClosed,
   onNoresponse: () => { nothingReceived.value = true },
@@ -203,7 +217,7 @@ watchEffect(() => {
 })
 
 async function send() {
-  if (!hasAnswer.value || submitting.value || props.blockedReason) return
+  if (!hasAnswer.value || submitting.value || props.blockedReason || excess.value) return
   submitting.value = true
   submitError.value = null
   try {
@@ -214,7 +228,11 @@ async function send() {
       text: accepts.value.text ? text.value : '',
       position: accepts.value.gps ? position.value : null,
       comment: comment.value,
-      files: files.value,
+      files: [...files.value],
+      onFileSent: (id) => {
+        removeFile(id)
+        comment.value = '' // parti avec le premier fichier
+      },
     })
     reset()
     emit('submitted', result)
@@ -263,7 +281,7 @@ const commentPlaceholder = computed(() =>
           Filmer une vidéo
         </PlayerFilePicker>
       </div>
-      <PlayerFilePicker :accept="galleryAccept" variant="outline" multiple v-bind="pickerProps">
+      <PlayerFilePicker :accept="galleryAccept" variant="outline" :multiple="filesLeft > 1" v-bind="pickerProps">
         <Images :size="18" aria-hidden="true" /> Choisir dans la galerie
       </PlayerFilePicker>
       <p v-if="accepts.video" class="hint">
@@ -282,6 +300,9 @@ const commentPlaceholder = computed(() =>
         </p>
       </div>
       <PlayerBrowserNotice :code="gameCode" joined />
+      <p v-if="excess && !blockedReason" class="nothing" role="alert">
+        Un coéquipier a envoyé des photos entre-temps : retire {{ excess }} fichier{{ excess > 1 ? 's' : '' }} pour pouvoir envoyer.
+      </p>
       <ul v-if="fileErrors.length" class="errors">
         <li v-for="err in fileErrors" :key="err">{{ err }}</li>
       </ul>
@@ -355,7 +376,7 @@ const commentPlaceholder = computed(() =>
     </p>
     <p v-if="submitError" class="form-error" role="alert">{{ submitError }}</p>
 
-    <AppButton type="submit" size="lg" block :disabled="!hasAnswer || !!preparing || locating || !!blockedReason" :loading="submitting">
+    <AppButton type="submit" size="lg" block :disabled="!hasAnswer || !!preparing || locating || !!blockedReason || !!excess" :loading="submitting">
       {{ submitting ? 'Envoi…' : 'Envoyer la réponse' }}
     </AppButton>
   </form>

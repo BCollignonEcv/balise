@@ -5,11 +5,11 @@ import { ChevronDown, ListOrdered, Plus } from '@lucide/vue'
 const props = defineProps<{ gameId: string }>()
 
 const route = useRoute()
-const { state, groups, teamsToReview } = useAdminGame()
+const { state, groups, answersToReview } = useAdminGame()
 
 const base = computed(() => `/admin/parties/${props.gameId}`)
 const tabs = computed(() => [
-  { label: 'Partie', to: base.value, active: /\/(soumissions|validation)/.test(route.path) || route.path.replace(/\/$/, '') === base.value },
+  { label: 'Partie', to: base.value, active: route.path.includes('/validation/') || route.path.replace(/\/$/, '') === base.value },
   { label: 'Équipes', to: `${base.value}/equipes`, active: route.path.includes('/equipes') },
   { label: 'Thème', to: `${base.value}/theme`, active: route.path.includes('/theme') },
   { label: 'Réglages', to: `${base.value}/reglages`, active: route.path.includes('/reglages') },
@@ -18,11 +18,14 @@ const tabs = computed(() => [
 /** Numéro de chaque mission, dans l'ordre du menu. */
 const numbers = computed(() => new Map(groups.value.flatMap(g => g.missions).map((m, i) => [m.id, i + 1])))
 
+/** L'onglet Correction reste ouvert quand on change de mission. */
+const tab = computed(() => (route.query.onglet === 'correction' ? { onglet: 'correction' } : {}))
+
 const folded = useState<Record<string, boolean>>('admin-menu-folded', () => ({}))
-const groupToReview = (missions: { id: string }[]) => missions.filter(m => teamsToReview.value.has(m.id)).length
+const groupToReview = (missions: { id: string }[]) => missions.reduce((sum, m) => sum + (answersToReview.value.get(m.id) ?? 0), 0)
 
 function countLabel(count: number) {
-  return `${count} équipe${count > 1 ? 's' : ''} à corriger`
+  return `${count} réponse${count > 1 ? 's' : ''} à valider`
 }
 </script>
 
@@ -66,19 +69,20 @@ function countLabel(count: number) {
         >
           <span class="group__label">{{ group.session?.label ?? 'Fil rouge' }}</span>
           <span v-if="folded[group.key] && groupToReview(group.missions)" class="count">
-            {{ groupToReview(group.missions) }}<span class="visually-hidden"> missions à corriger</span>
+            <span aria-hidden="true">{{ groupToReview(group.missions) }}</span>
+            <span class="visually-hidden">{{ countLabel(groupToReview(group.missions)) }}</span>
           </span>
           <ChevronDown :size="16" class="group__chevron" aria-hidden="true" />
         </button>
       </h2>
       <ol v-show="groups.length === 1 || !folded[group.key]" class="group__list">
         <li v-for="m in group.missions" :key="m.id">
-          <NuxtLink :to="`${base}/missions/${m.id}`" class="mission" active-class="is-active">
+          <NuxtLink :to="{ path: `${base}/missions/${m.id}`, query: tab }" class="mission" active-class="is-active">
             <span class="mission__number">{{ numbers.get(m.id) }}</span>
             <span class="mission__title">{{ m.title }}</span>
-            <span v-if="teamsToReview.get(m.id)" class="count">
-              <span aria-hidden="true">{{ teamsToReview.get(m.id) }}</span>
-              <span class="visually-hidden">{{ countLabel(teamsToReview.get(m.id)!) }}</span>
+            <span v-if="answersToReview.get(m.id)" class="count">
+              <span aria-hidden="true">{{ answersToReview.get(m.id) }}</span>
+              <span class="visually-hidden">{{ countLabel(answersToReview.get(m.id)!) }}</span>
             </span>
           </NuxtLink>
         </li>

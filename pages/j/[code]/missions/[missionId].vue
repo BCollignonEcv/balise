@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { ChevronLeft, Info, MapPin } from '@lucide/vue'
-import type { TeamSubmission } from '~/types/database'
+import { ChevronLeft, Info } from '@lucide/vue'
+import type { AnswerItem } from '~/types/database'
 import type { SubmitResult } from '~/composables/useSubmitAnswer'
 
 const route = useRoute()
@@ -12,17 +12,15 @@ const { sessionOf, stateOf, missionState, windowOf } = usePlayerSessions(clock)
 
 const missionId = computed(() => route.params.missionId as string)
 const mission = computed(() => data.value.missions.find(m => m.id === missionId.value) ?? null)
-const history = computed(() =>
-  data.value.submissions
-    .filter(s => s.mission_id === missionId.value)
-    .sort((a, b) => b.created_at.localeCompare(a.created_at)),
-)
+/** Réponse de l'équipe : une seule par mission, tous les joueurs y ajoutent leurs envois. */
+const answer = computed(() => data.value.submissions.find(s => s.mission_id === missionId.value) ?? null)
+const items = computed(() => answer.value?.items ?? [])
 const session = computed(() => (mission.value ? sessionOf(mission.value) : null))
 /** État de cette mission pour l'équipe (une mission clé est toujours ouverte). */
 const sessionState = computed(() => (session.value ? missionState(mission.value!) : null))
 const isKey = computed(() => !!session.value && !!mission.value?.is_key)
 const progress = computed(() => (mission.value
-  ? missionProgress(mission.value, data.value.submissions, gameOver.value || sessionState.value === 'closed')
+  ? missionProgress(mission.value, data.value.submissions, gameOver.value || sessionState.value === 'closed', data.value.teamSize)
   : null))
 
 /** Ex. « Manche 1 · jusqu’à 15:00 » */
@@ -41,6 +39,9 @@ useHead(() => ({ title: mission.value ? `${mission.value.title} · Jeu de piste`
 
 const backUrl = computed(() => `/j/${game.value?.code}/missions`)
 
+const acceptsFiles = computed(() => !!mission.value?.answer_types.some(t => t === 'photo' || t === 'video'))
+const filesLeft = computed(() => (progress.value ? Math.max(0, progress.value.fileLimit - progress.value.filesUsed) : 0))
+
 /** Pourquoi on ne peut pas (encore / plus) répondre, ou null si l'envoi est possible. */
 const closedReason = computed(() => {
   if (!progress.value) return null
@@ -54,8 +55,15 @@ const closedReason = computed(() => {
       ? `Bravo ! Nombre maximum de validations atteint (${mission.value!.max_validations}).`
       : 'Mission validée, bravo !'
   }
-  if (progress.value.pendingCount > 0 && mission.value!.max_validations - progress.value.validatedCount <= progress.value.pendingCount) {
-    return 'Ta réponse est en attente de validation par l’organisateur.'
+  // Encore de la place pour une photo, ou pour un texte ou une position ?
+  const types = mission.value!.answer_types
+  const acceptsFile = acceptsFiles.value && filesLeft.value > 0
+  const acceptsOther = (types.includes('text') || types.includes('gps'))
+    && progress.value.validatedCount + progress.value.pendingCount < mission.value!.max_validations
+  if (!acceptsFile && !acceptsOther) {
+    return acceptsFiles.value && filesLeft.value === 0
+      ? 'Ton équipe a envoyé le nombre maximum de photos. L’organisateur va les vérifier.'
+      : 'Ta réponse est en attente de validation par l’organisateur.'
   }
   return null
 })
@@ -65,6 +73,18 @@ const answerDraft = ref(false)
 
 /* ---- Résultat du dernier envoi ---- */
 const gameData = usePlayerGameData()
+const { removeItem } = useSubmitAnswer()
+
+async function remove(item: AnswerItem) {
+  try {
+    await removeItem(item.id)
+    result.value = null
+  }
+  finally {
+    await gameData.refresh()
+  }
+}
+
 const result = ref<{ tone: 'validated' | 'refused' | 'pending'; title: string; lines: string[] } | null>(null)
 
 /** Message après validation d'une mission clé : session débloquée maintenant ou plus tard. */
@@ -120,20 +140,13 @@ function onSubmitted(r: SubmitResult) {
   window.scrollTo({ top: 0, behavior: 'smooth' })
 }
 
-function submissionLabel(s: TeamSubmission) {
-  if (s.status === 'validated') {
-    const times = validationsOf(s)
-    return `${s.auto_validated ? 'Validée automatiquement' : 'Validée'}${times > 1 ? ` × ${times}` : ''}`
-  }
-  if (s.status === 'refused') return 'Refusée'
-  return 'En attente'
-}
-
-function submissionPointsLabel(s: TeamSubmission) {
-  const pts = submissionPoints(s, mission.value ?? undefined)
-  if (s.status !== 'validated') return null
-  return pts.bonus ? `+${pts.base + pts.bonus} pts (dont ${pts.bonus} de bonus)` : `+${pts.base} pts`
-}
+/** Points déjà gagnés sur la mission. */
+const earned = computed(() => {
+  if (!answer.value) return null
+  const pts = submissionPoints(answer.value, mission.value ?? undefined)
+  if (!pts.base && !pts.bonus) return null
+  return `+${pts.base + pts.bonus} pts${pts.bonus ? ` (dont ${pts.bonus} de bonus)` : ''}`
+})
 </script>
 
 <template>
@@ -202,8 +215,13 @@ function submissionPointsLabel(s: TeamSubmission) {
 
       <section class="answer">
         <h2 class="section-title">Ta réponse</h2>
+        <p v-if="acceptsFiles" class="counter">
+          <strong>{{ progress.filesUsed }} / {{ progress.fileLimit }}</strong>
+          {{ mission.answer_types.includes('photo') ? 'photo' : 'vidéo' }}{{ progress.fileLimit > 1 ? 's' : '' }}
+          envoyée{{ progress.fileLimit > 1 ? 's' : '' }} par ton équipe
+        </p>
 
-        <div v-if="result" class="result" :class="`result--${result.tone}`" role="status">
+        <div v-if="result && !(result.tone === 'pending' && progress.completed)" class="result" :class="`result--${result.tone}`" role="status">
           <p class="result__title">{{ result.title }}</p>
           <p v-for="line in result.lines" :key="line">{{ line }}</p>
         </div>
@@ -211,10 +229,7 @@ function submissionPointsLabel(s: TeamSubmission) {
         <p v-if="closedReason && !answerDraft" class="answer__closed">{{ closedReason }}</p>
         <template v-else>
           <p v-if="progress.lastRefused && !result" class="answer__retry">
-            Ta dernière réponse a été refusée : tu peux en envoyer une nouvelle.
-          </p>
-          <p v-if="mission.max_validations > 1 && progress.validatedCount > 0 && !closedReason" class="answer__again">
-            Tu peux encore la réussir {{ mission.max_validations - progress.validatedCount - progress.pendingCount }} fois.
+            Tout a été refusé pour l’instant : tu peux envoyer une nouvelle réponse.
           </p>
           <PlayerAnswerForm
             v-model:draft="answerDraft"
@@ -223,30 +238,19 @@ function submissionPointsLabel(s: TeamSubmission) {
             :game-code="game.code"
             :team-id="me.team_id"
             :blocked-reason="closedReason"
+            :files-left="filesLeft"
             @submitted="onSubmitted"
           />
         </template>
       </section>
 
-      <section v-if="history.length" class="history">
-        <h2 class="section-title">Historique de l’équipe</h2>
-        <article v-for="s in history" :key="s.id" class="entry">
-          <div class="entry__head">
-            <StatusBadge :status="s.status" :label="submissionLabel(s)" />
-            <span class="entry__meta">
-              {{ formatTime(s.created_at) }}<template v-if="s.participant"> · envoyée par {{ s.participant.name }}</template>
-            </span>
-          </div>
-          <p v-if="s.text_answer" class="entry__text">« {{ s.text_answer }} »</p>
-          <SubmissionMediaGallery :media="s.media" />
-          <p v-if="s.lat !== null && s.lng !== null" class="entry__comment entry__gps">
-            <MapPin :size="16" aria-hidden="true" /> Position envoyée<template v-if="s.accuracy_m"> (± {{ Math.round(s.accuracy_m) }} m)</template>
-          </p>
-          <p v-if="s.team_comment" class="entry__comment">Commentaire : {{ s.team_comment }}</p>
-          <p v-if="s.admin_comment" class="entry__admin">Organisateur : « {{ s.admin_comment }} »</p>
-          <p v-if="submissionPointsLabel(s)" class="entry__points">{{ submissionPointsLabel(s) }}</p>
-          <p v-if="s.status === 'validated' && s.bonus_state === 'pending'" class="entry__bonus">Bonus en cours de vérification par l’organisateur.</p>
-        </article>
+      <section v-if="items.length" class="history">
+        <div class="history__head">
+          <h2 class="section-title">Envoyé par l’équipe</h2>
+          <span v-if="earned" class="history__points">{{ earned }}</span>
+        </div>
+        <p v-if="answer?.bonus_state === 'pending'" class="answer__again">Bonus en cours de vérification par l’organisateur.</p>
+        <PlayerSentItems :items="items" :removable="!gameOver && !notStarted && sessionState !== 'closed'" :remove="remove" />
       </section>
     </template>
   </main>
@@ -473,47 +477,23 @@ function submissionPointsLabel(s: TeamSubmission) {
   gap: var(--space-3);
 }
 
-.entry {
+.history__head {
   display: flex;
-  flex-direction: column;
-  gap: var(--space-2);
-  padding: var(--space-4);
-  border: 1px solid var(--color-border);
-  border-radius: var(--card-radius);
-  background: var(--color-surface);
-}
-
-.entry__head {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
+  align-items: baseline;
   justify-content: space-between;
-  gap: var(--space-2);
+  gap: var(--space-3);
 }
 
-.entry__meta {
-  color: var(--color-text-muted);
-  font-size: 0.875rem;
-}
-
-.entry__text {
-  font-weight: 600;
-}
-
-.entry__comment,
-.entry__bonus {
-  color: var(--color-text-muted);
-  font-size: 0.9375rem;
-}
-
-.entry__gps {
-  display: flex;
-  align-items: center;
-  gap: var(--space-1);
-}
-
-.entry__points {
+.history__points {
   color: var(--status-validated-fg);
   font-weight: 700;
+}
+
+.counter {
+  color: var(--color-text-muted);
+}
+
+.counter strong {
+  color: var(--color-text);
 }
 </style>

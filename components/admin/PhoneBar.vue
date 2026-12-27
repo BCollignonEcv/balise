@@ -5,7 +5,7 @@ const props = defineProps<{ gameId: string }>()
 const route = useRoute()
 const base = computed(() => `/admin/parties/${props.gameId}`)
 const items = computed(() => [
-  { label: 'Partie', to: base.value, active: /\/(soumissions|validation)/.test(route.path) || route.path.replace(/\/$/, '') === base.value },
+  { label: 'Partie', to: base.value, active: route.path.includes('/validation/') || route.path.replace(/\/$/, '') === base.value },
   { label: 'Missions', to: `${base.value}/missions`, active: route.path.includes('/missions') },
   { label: 'Équipes', to: `${base.value}/equipes`, active: route.path.includes('/equipes') },
   { label: 'Réglages', to: `${base.value}/reglages`, active: route.path.includes('/reglages') },

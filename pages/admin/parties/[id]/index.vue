@@ -38,14 +38,16 @@ const ranking = computed(() => {
 /* ---- À corriger ---- */
 const toReview = computed(() =>
   missions.value
-    .map(mission => ({ mission, count: submissions.value.filter(s => s.mission_id === mission.id && needsReview(s)).length }))
+    .map(mission => ({ mission, count: submissions.value.filter(s => s.mission_id === mission.id).reduce((sum, s) => sum + itemsToReview(s), 0) }))
     .filter(row => row.count > 0)
     .sort((a, b) => b.count - a.count),
 )
 
-const nextTeam = computed(() => teams.value.find(t => pendingCount(t.id) > 0) ?? null)
+/** Première mission à corriger, dans l'ordre de la partie. */
+const nextMission = computed(() => missions.value.find(m => toReview.value.some(r => r.mission.id === m.id)) ?? null)
+const reviewLink = (missionId: string) => ({ path: `${base}/missions/${missionId}`, query: { onglet: 'correction' } })
 
-const answers = (n: number) => `${n} réponse${n > 1 ? 's' : ''}`
+const answers = (n: number) => `${n} envoi${n > 1 ? 's' : ''}`
 </script>
 
 <template>
@@ -84,6 +86,7 @@ const answers = (n: number) => `${n} réponse${n > 1 ? 's' : ''}`
             <li v-for="row in ranking" :key="row.team.id">
               <NuxtLink :to="`${base}/validation/${row.team.id}`" class="row row--team">
                 <span class="row__rank">{{ row.rank }}</span>
+                <AdminTeamDot :color="row.team.color" />
                 <span class="row__name">{{ row.team.name }}</span>
                 <span class="row__bar" aria-hidden="true"><span :style="{ width: row.width }" /></span>
                 <strong class="row__points">{{ row.total }}<span class="visually-hidden"> points</span></strong>
@@ -103,9 +106,9 @@ const answers = (n: number) => `${n} réponse${n > 1 ? 's' : ''}`
           <p v-if="!toReview.length" class="muted">Tout est corrigé.</p>
           <ul v-else class="rows">
             <li v-for="row in toReview" :key="row.mission.id">
-              <NuxtLink :to="{ path: `${base}/soumissions`, query: { mission: row.mission.id } }" class="row">
+              <NuxtLink :to="reviewLink(row.mission.id)" class="row">
                 <span class="row__name">{{ row.mission.title }}</span>
-                <strong>{{ row.count }}<span class="visually-hidden"> {{ row.count > 1 ? 'réponses' : 'réponse' }}</span></strong>
+                <strong>{{ row.count }}<span class="visually-hidden"> {{ row.count > 1 ? 'envois' : 'envoi' }}</span></strong>
               </NuxtLink>
             </li>
           </ul>
@@ -116,8 +119,7 @@ const answers = (n: number) => `${n} réponse${n > 1 ? 's' : ''}`
         <section class="panel side-card">
           <h2 class="panel__title">Correction</h2>
           <p class="muted">{{ pendingCount() ? `${answers(pendingCount())} à corriger` : 'Tout est corrigé.' }}</p>
-          <AppButton v-if="nextTeam" variant="dark" block :to="`${base}/validation/${nextTeam.id}`">Reprendre la correction</AppButton>
-          <AppButton variant="outline" block :to="`${base}/soumissions`">Toutes les réponses</AppButton>
+          <AppButton v-if="nextMission" variant="dark" block :to="reviewLink(nextMission.id)">Reprendre la correction</AppButton>
         </section>
         <section class="panel side-card">
           <h2 class="panel__title">Lien joueurs</h2>

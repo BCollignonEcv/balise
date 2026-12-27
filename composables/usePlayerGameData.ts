@@ -10,6 +10,8 @@ interface PlayerGameData {
   upcoming: UpcomingMission[]
   submissions: TeamSubmission[]
   adjustments: ScoreAdjustment[]
+  /** Joueurs de l'équipe : fixe le nombre de photos acceptées par défaut. */
+  teamSize: number
   loaded: boolean
   error: string | null
 }
@@ -30,32 +32,36 @@ export function usePlayerGameData() {
     upcoming: [],
     submissions: [],
     adjustments: [],
+    teamSize: 1,
     loaded: false,
     error: null,
   }))
 
   async function fetchAll(gameId: string, teamId: string) {
-    const [missionsRes, submissionsRes, adjustmentsRes, sessionsRes, upcomingRes] = await Promise.all([
+    const [missionsRes, submissionsRes, adjustmentsRes, sessionsRes, upcomingRes, membersRes] = await Promise.all([
       supabase.from('missions').select('*').eq('game_id', gameId).order('position').order('created_at'),
       supabase
         .from('submissions')
-        .select('*, participant:participants(name), media:submission_media(*)')
+        .select(PLAYER_SUBMISSION_SELECT)
         .eq('team_id', teamId)
-        .order('created_at', { ascending: false }),
+        .order('created_at', { ascending: false })
+        .order('created_at', { referencedTable: 'items' }),
       supabase.from('score_adjustments').select('*').eq('team_id', teamId).order('created_at', { ascending: false }),
       supabase.from('game_sessions').select('*').eq('game_id', gameId),
       supabase.rpc('get_upcoming_missions', { p_game_id: gameId }),
+      supabase.from('participants').select('id', { count: 'exact', head: true }).eq('team_id', teamId),
     ])
-    const error = missionsRes.error ?? submissionsRes.error ?? adjustmentsRes.error ?? sessionsRes.error ?? upcomingRes.error
+    const error = missionsRes.error ?? submissionsRes.error ?? adjustmentsRes.error ?? sessionsRes.error ?? upcomingRes.error ?? membersRes.error
     if (error) {
       data.value.error = friendlyError(error)
       return
     }
     data.value.missions = missionsRes.data as Mission[]
-    data.value.submissions = submissionsRes.data as TeamSubmission[]
+    data.value.submissions = submissionsRes.data as unknown as TeamSubmission[]
     data.value.adjustments = adjustmentsRes.data as ScoreAdjustment[]
     data.value.sessions = sortSessions(sessionsRes.data as GameSession[])
     data.value.upcoming = upcomingRes.data as UpcomingMission[]
+    data.value.teamSize = membersRes.count ?? 1
     data.value.error = null
     data.value.loaded = true
   }
@@ -70,7 +76,7 @@ export function usePlayerGameData() {
     const key = `${gameId}:${teamId}`
     if (data.value.key === key && channel) return
     stop()
-    data.value = { key, missions: [], sessions: [], upcoming: [], submissions: [], adjustments: [], loaded: false, error: null }
+    data.value = { key, missions: [], sessions: [], upcoming: [], submissions: [], adjustments: [], teamSize: 1, loaded: false, error: null }
     await fetchAll(gameId, teamId)
 
     const refresh = () => scheduleRefresh(gameId, teamId)

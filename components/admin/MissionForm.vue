@@ -36,6 +36,8 @@ const form = reactive({
   validationMode: (m?.validation_mode ?? 'manual') as ValidationMode,
   repeatable: (m?.max_validations ?? 1) > 1,
   maxValidations: Math.max(2, m?.max_validations ?? 5),
+  /** Vide : nombre automatique. */
+  maxFiles: (m?.max_files ?? '') as number | '',
   hasBonus: !!m?.bonus_label,
   bonusLabel: m?.bonus_label ?? '',
   bonusPoints: m?.bonus_points ?? 10,
@@ -82,6 +84,7 @@ const answerTypes: { value: AnswerType; icon: typeof Camera }[] = [
   { value: 'gps', icon: MapPin },
 ]
 
+const acceptsFiles = computed(() => form.answerTypes.some(t => t === 'photo' || t === 'video'))
 const hasType = (t: AnswerType) => form.answerTypes.includes(t)
 
 const typesHint = computed(() => {
@@ -159,6 +162,9 @@ function submit() {
   if (!form.title.trim()) return fail('Le titre est obligatoire.')
   if (!isInt(form.basePoints, 0)) return fail('Les points de base doivent être un nombre entier positif.')
   if (!form.answerTypes.length) return fail('Coche au moins un type de réponse.')
+  if (acceptsFiles.value && form.maxFiles !== '' && (!isInt(form.maxFiles, 1) || form.maxFiles > 200)) {
+    return fail('Le nombre maximum de photos doit être compris entre 1 et 200.')
+  }
   if (form.repeatable && !isInt(form.maxValidations, 2)) return fail('Le nombre maximum de validations doit être d’au moins 2.')
   if (form.hasBonus) {
     if (!form.bonusLabel.trim()) return fail('Décris le bonus.')
@@ -184,6 +190,7 @@ function submit() {
       answer_types: sortAnswerTypes(form.answerTypes),
       validation_mode: form.validationMode,
       max_validations: form.repeatable ? form.maxValidations : 1,
+      max_files: acceptsFiles.value && form.maxFiles !== '' ? form.maxFiles : null,
       bonus_label: form.hasBonus ? form.bonusLabel.trim() : null,
       bonus_points: form.hasBonus ? form.bonusPoints : null,
       bonus_max: form.hasBonus ? form.bonusMax : null,
@@ -199,28 +206,24 @@ function submit() {
 
 <template>
   <form class="mission-form split" novalidate @submit.prevent="submit">
-    <div class="split__main"><div class="mission-form__blocks">
-    <!-- Disponibilité (partie splitée) -->
-    <section v-if="sessions?.length" class="block">
-      <h2 class="block__title">Disponibilité</h2>
-      <div class="field">
-        <label class="field__label" for="m-session">Session</label>
-        <select id="m-session" v-model="form.sessionId" class="input">
-          <option value="">Fil rouge (toute la partie)</option>
-          <option v-for="session in sessions" :key="session.id" :value="session.id">
-            {{ session.label }} · {{ formatOffset(session.start_offset_min) }} → {{ formatOffset(session.end_offset_min) }}
-          </option>
-        </select>
-        <span class="field__hint">
-          Une mission rattachée à une session n’accepte des réponses que pendant celle-ci. Avant l’ouverture, les équipes voient seulement son titre.
+    <div class="split__main mission-form__main"><div class="mission-form__blocks"><div class="mission-form__column">
+    <!-- Image -->
+    <section class="block block--image">
+      <h2 class="block__title">Image <span class="optional">(facultative)</span></h2>
+      <!-- Le champ, transparent, recouvre le cadre : on peut cliquer ou y déposer un fichier -->
+      <div class="image" :class="{ 'is-empty': !imagePreview }">
+        <img v-if="imagePreview" class="image__img" :src="imagePreview" alt="">
+        <span class="image__label">
+          <ImagePlus :size="imagePreview ? 18 : 28" aria-hidden="true" />
+          {{ imagePreview ? 'Changer l’image' : 'Choisir une image ou la déposer ici' }}
         </span>
+        <input ref="imageInput" class="image__input" type="file" accept="image/*" :aria-label="imagePreview ? 'Changer l’image' : 'Choisir une image'" @change="onImagePicked">
       </div>
-      <AppSwitch
-        v-if="form.sessionId"
-        v-model="form.isKey"
-        label="Mission clé de la session"
-        hint="Disponible pendant toute la partie, sans contrainte horaire. Les autres missions de la session ne s’ouvrent pour une équipe qu’une fois celle-ci validée. Astuce : une réponse texte en validation automatique débloque immédiatement."
-      />
+      <div v-if="imagePreview">
+        <AppButton variant="danger" @click="clearImage">
+          <Trash2 :size="16" aria-hidden="true" /> Retirer l’image
+        </AppButton>
+      </div>
     </section>
 
     <!-- Contenu -->
@@ -249,26 +252,9 @@ function submit() {
         <label class="field__label" for="m-points">Points de base</label>
         <input id="m-points" v-model.number="form.basePoints" class="input input--short" type="number" inputmode="numeric" min="0" step="1">
       </div>
-
-      <div class="field">
-        <span class="field__label">Image d’illustration <span class="optional">(optionnelle)</span></span>
-        <div class="image-picker">
-          <div class="image-picker__thumb" :class="{ placeholder: !imagePreview }">
-            <img v-if="imagePreview" :src="imagePreview" alt="">
-          </div>
-          <div class="image-picker__actions">
-            <AppButton variant="outline" @click="imageInput?.click()">
-              <ImagePlus :size="16" aria-hidden="true" /> {{ imagePreview ? 'Changer' : 'Choisir' }}
-            </AppButton>
-            <AppButton v-if="imagePreview" variant="danger" @click="clearImage">
-              <Trash2 :size="16" aria-hidden="true" /> Retirer
-            </AppButton>
-          </div>
-          <input ref="imageInput" class="visually-hidden" type="file" accept="image/*" tabindex="-1" @change="onImagePicked">
-        </div>
-      </div>
     </section>
 
+    </div><div class="mission-form__column">
     <!-- Réponse -->
     <section class="block">
       <h2 class="block__title">Réponse attendue</h2>
@@ -331,6 +317,13 @@ function submit() {
     <!-- Répétition et bonus -->
     <section class="block">
       <h2 class="block__title">Répétition et bonus</h2>
+      <div v-if="acceptsFiles" class="field">
+        <label class="field__label" for="m-files">Photos maximum par équipe <span class="optional">(facultatif)</span></label>
+        <input id="m-files" v-model.number="form.maxFiles" class="input input--short" type="number" inputmode="numeric" min="1" max="200" step="1" placeholder="Auto">
+        <span class="field__hint">
+          Vide : {{ form.repeatable ? 'le nombre maximum de validations' : 'une par joueur de l’équipe' }}. Une photo refusée ne compte pas.
+        </span>
+      </div>
       <AppSwitch v-model="form.repeatable" label="Mission répétable" hint="L’équipe peut la réussir plusieurs fois." />
       <div v-if="form.repeatable" class="field">
         <label class="field__label" for="m-max">Nombre maximum de validations par équipe</label>
@@ -358,6 +351,7 @@ function submit() {
         </p>
       </template>
     </section>
+    </div>
     </div></div>
 
     <div class="split__side"><div class="panel side-card">
@@ -385,7 +379,31 @@ function submit() {
       {{ saving ? 'Enregistrement…' : submitLabel }}
     </AppButton>
     <slot name="actions" />
-    </div></div>
+    </div>
+
+    <!-- Disponibilité (partie avec sessions) -->
+    <section v-if="sessions?.length" class="panel side-card availability">
+      <h2 class="panel__title">Disponibilité</h2>
+      <div class="field">
+        <label class="field__label" for="m-session">Session</label>
+        <select id="m-session" v-model="form.sessionId" class="input">
+          <option value="">Fil rouge (toute la partie)</option>
+          <option v-for="session in sessions" :key="session.id" :value="session.id">
+            {{ session.label }} · {{ formatOffset(session.start_offset_min) }} → {{ formatOffset(session.end_offset_min) }}
+          </option>
+        </select>
+        <span class="field__hint">
+          Une mission rattachée à une session n’accepte des réponses que pendant celle-ci. Avant l’ouverture, les équipes voient seulement son titre.
+        </span>
+      </div>
+      <AppSwitch
+        v-if="form.sessionId"
+        v-model="form.isKey"
+        label="Mission clé de la session"
+        hint="Disponible pendant toute la partie, sans contrainte horaire. Les autres missions de la session ne s’ouvrent pour une équipe qu’une fois celle-ci validée. Astuce : une réponse texte en validation automatique débloque immédiatement."
+      />
+    </section>
+    </div>
   </form>
 </template>
 
@@ -396,15 +414,34 @@ function submit() {
   gap: var(--space-2);
 }
 
-/* Blocs répartis en colonnes : chacun garde sa hauteur */
-.mission-form__blocks {
-  columns: 2 460px;
-  column-gap: 18px;
+/* La disposition dépend de la place laissée par le menu et la colonne d'actions */
+.mission-form__main {
+  container-type: inline-size;
 }
 
-.mission-form__blocks .block {
-  margin-bottom: 18px;
-  break-inside: avoid;
+.mission-form__blocks,
+.mission-form__column {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-content: start;
+  gap: 18px;
+}
+
+/* Deux colonnes indépendantes : l'image a la hauteur de « Réponse attendue » au repos,
+   et la garde quand cette section s'agrandit */
+@container (min-width: 900px) {
+  .mission-form__blocks {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .block--image {
+    height: 297px;
+  }
+
+  .block.block--image .image {
+    flex: 1;
+    height: auto;
+  }
 }
 
 .block {
@@ -438,30 +475,74 @@ function submit() {
   max-width: 140px;
 }
 
-.image-picker {
-  display: flex;
-  align-items: center;
-  gap: var(--space-3);
-}
-
-.image-picker__thumb {
-  flex: none;
-  width: 112px;
-  aspect-ratio: 16 / 9;
+/* Bandeau recadré : l'aperçu, à droite, montre la carte telle que la voient les joueurs */
+.image {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 100%;
+  height: clamp(130px, 28cqw, 250px);
+  min-height: 130px;
   overflow: hidden;
-  border-radius: var(--radius-sm);
+  border-radius: var(--radius-md);
 }
 
-.image-picker__thumb img {
+.image.is-empty {
+  border: 2px dashed var(--control-border);
+}
+
+.image:hover.is-empty {
+  background: var(--admin-bg);
+}
+
+.image:focus-within {
+  outline: 2px solid var(--color-text);
+  outline-offset: 2px;
+}
+
+.image__img {
+  position: absolute;
+  inset: 0;
   width: 100%;
   height: 100%;
   object-fit: cover;
 }
 
-.image-picker__actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-2);
+.image__label {
+  display: grid;
+  justify-items: center;
+  gap: 8px;
+  padding: 0 16px;
+  font-weight: 600;
+  text-align: center;
+}
+
+.image:not(.is-empty) .image__label {
+  position: absolute;
+  right: 12px;
+  bottom: 12px;
+  display: inline-flex;
+  align-items: center;
+  min-height: 40px;
+  border-radius: var(--radius-md);
+  background: #1C1B19;
+  color: #FFFFFF;
+}
+
+.image__input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  cursor: pointer;
+}
+
+/* Écran étroit : la session se choisit avant d'enregistrer */
+@media (max-width: 1159px) {
+  .availability {
+    order: -1;
+  }
 }
 
 .choice {

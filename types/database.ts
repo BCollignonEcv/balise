@@ -17,6 +17,8 @@ export interface Mission {
   answer_types: AnswerType[]
   validation_mode: ValidationMode
   max_validations: number
+  /** Photos et vidéos acceptées par équipe ; null = automatique (voir fileLimit). */
+  max_files: number | null
   bonus_label: string | null
   bonus_points: number | null
   bonus_max: number | null
@@ -98,6 +100,30 @@ export interface Participant {
 export type SubmissionStatus = 'pending' | 'validated' | 'refused'
 export type BonusState = 'none' | 'pending' | 'reviewed'
 
+/** Élément envoyé (ou ajouté par l'organisateur), jugé séparément. */
+export interface AnswerItem {
+  id: string
+  submission_id: string
+  /** manual : validation par l'organisateur sans rien d'envoyé. */
+  kind: 'photo' | 'video' | 'text' | 'gps' | 'manual'
+  text_answer: string | null
+  lat: number | null
+  lng: number | null
+  accuracy_m: number | null
+  /** Distance à la cible : demandée par l'organisateur seulement. */
+  distance_m?: number | null
+  team_comment: string | null
+  status: SubmissionStatus
+  auto_validated: boolean
+  /** Validations que vaut l'élément une fois validé ; 0 = il en accompagne un autre. */
+  weight: number
+  admin_comment: string | null
+  created_at: string
+  participant: { name: string } | null
+  media: SubmissionMedia | null
+}
+
+/** Réponse d'une équipe à une mission : une seule, dans laquelle les éléments s'ajoutent. */
 export interface Submission {
   id: string
   game_id: string
@@ -113,8 +139,8 @@ export interface Submission {
   distance_m: number | null
   team_comment: string | null
   admin_comment: string | null
-  /** Nombre de validations accordées à cette réponse (absent avant la migration 0015). */
-  validation_count?: number
+  /** Validations obtenues, plafonnées au maximum de la mission. Compte même si d'autres éléments attendent. */
+  validation_count: number
   bonus_count: number
   bonus_state: BonusState
   reviewed_at: string | null
@@ -139,6 +165,7 @@ export interface SubmissionMedia {
 export interface TeamSubmission extends Submission {
   participant: { name: string } | null
   media: SubmissionMedia[]
+  items: AnswerItem[]
 }
 
 export interface ScoreAdjustment {

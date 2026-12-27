@@ -9,8 +9,7 @@ const gameId = route.params.id as string
 
 const {
   game, teams, missions, submissions, adjustments, loading, error,
-  missionById, teamById, pendingCount, scoreOf, maxValidationsFor,
-  review, deleteSubmission, addAdjustment, deleteAdjustment,
+  teamById, pendingCount, scoreOf, addAdjustment, deleteAdjustment,
 } = useAdminReview(gameId)
 
 // Changer d'équipe ne recharge pas la page : les données de la partie restent en mémoire.
@@ -26,16 +25,6 @@ function goToTeam(offset: number) {
   router.replace(`/admin/parties/${gameId}/validation/${next.id}`)
 }
 
-/** Prochaine équipe ayant des réponses à traiter (sinon simplement la suivante). */
-const nextPendingTeam = computed(() => {
-  const n = teams.value.length
-  for (let i = 1; i < n; i++) {
-    const t = teams.value[(teamIndex.value + i) % n]!
-    if (pendingCount(t.id) > 0) return t
-  }
-  return null
-})
-
 const clock = ref(Date.now())
 const timer = setInterval(() => (clock.value = Date.now()), 30000)
 onBeforeUnmount(() => clearInterval(timer))
@@ -49,44 +38,22 @@ const subtitle = computed(() => {
     : `Fin des réponses ${formatDeadline(game.value.deadline_at, clock.value)} · dans ${formatCountdown(deadline - clock.value)}`
 })
 
-/* ---- Soumissions de l'équipe ---- */
-type Filter = 'pending' | 'validated' | 'refused' | 'all'
-const filter = ref<Filter>('all')
-
-const teamSubmissions = computed(() => submissions.value.filter(s => s.team_id === teamId.value))
-const counts = computed(() => ({
-  pending: teamSubmissions.value.filter(needsReview).length,
-  validated: teamSubmissions.value.filter(s => s.status === 'validated').length,
-  refused: teamSubmissions.value.filter(s => s.status === 'refused').length,
-  all: teamSubmissions.value.length,
+/* ---- Missions de l'équipe ---- */
+const lines = computed(() => missions.value.map((mission) => {
+  const submission = submissions.value.find(s => s.team_id === teamId.value && s.mission_id === mission.id) ?? null
+  const pts = submission ? submissionPoints(submission, mission) : { base: 0, bonus: 0 }
+  return {
+    mission,
+    items: submission?.items ?? [],
+    pending: submission ? itemsToReview(submission) : 0,
+    points: pts.base + pts.bonus,
+    bonus: pts.bonus,
+  }
 }))
-
-// À l'arrivée sur une équipe : on montre d'abord ce qui est à traiter.
-watch([teamId, loading], () => {
-  if (!loading.value) filter.value = counts.value.pending ? 'pending' : 'all'
-}, { immediate: true })
-
-const visible = computed(() => {
-  const list = teamSubmissions.value.filter((s) => {
-    if (filter.value === 'pending') return needsReview(s)
-    if (filter.value === 'all') return true
-    return s.status === filter.value
-  })
-  // À traiter : les plus anciennes d'abord ; sinon les plus récentes d'abord.
-  return filter.value === 'pending' ? [...list].reverse() : list
-})
-
-const missionsWithoutAnswer = computed(() => {
-  const answered = new Set(teamSubmissions.value.map(s => s.mission_id))
-  return missions.value.filter(m => !answered.has(m.id))
-})
-
-const filters: { value: Filter; label: string }[] = [
-  { value: 'pending', label: 'En attente' },
-  { value: 'validated', label: 'Validées' },
-  { value: 'refused', label: 'Refusées' },
-  { value: 'all', label: 'Toutes' },
-]
+const answered = computed(() => lines.value.filter(l => l.items.length))
+const unanswered = computed(() => lines.value.filter(l => !l.items.length))
+const reviewLink = (missionId: string) =>
+  ({ path: `/admin/parties/${gameId}/missions/${missionId}`, query: { onglet: 'correction', equipe: teamId.value } })
 </script>
 
 <template>
@@ -94,7 +61,7 @@ const filters: { value: Filter; label: string }[] = [
     <AdminTopBar
       :title="game?.name ?? 'Validation'"
       :subtitle="subtitle"
-      :back="{ to: `/admin/parties/${gameId}/soumissions`, label: 'Toutes les réponses' }"
+      :back="{ to: `/admin/parties/${gameId}`, label: 'Partie', phone: true }"
     >
       <template v-if="game" #aside>
         <AdminGameStatusPill :status="game.status" />
@@ -113,8 +80,8 @@ const filters: { value: Filter; label: string }[] = [
         </button>
         <div class="switcher__current">
           <span class="switcher__name"><span class="dot" :style="{ background: team.color }" /> {{ team.name }}</span>
-          <span class="switcher__pending" :class="{ 'is-zero': !counts.pending }">
-            {{ counts.pending ? `${counts.pending} en attente` : 'Rien en attente' }}
+          <span class="switcher__pending" :class="{ 'is-zero': !pendingCount(team.id) }">
+            {{ pendingCount(team.id) ? `${pendingCount(team.id)} à vérifier` : 'Tout est corrigé' }}
           </span>
         </div>
         <button type="button" class="switcher__btn" aria-label="Équipe suivante" :disabled="teams.length < 2" @click="goToTeam(1)">
@@ -138,41 +105,22 @@ const filters: { value: Filter; label: string }[] = [
 
       <div class="split">
       <div class="split__main">
-      <div class="filters" role="tablist" aria-label="Filtrer les réponses">
-        <button
-          v-for="f in filters"
-          :key="f.value"
-          type="button"
-          role="tab"
-          class="filter"
-          :class="{ 'is-active': filter === f.value }"
-          :aria-selected="filter === f.value"
-          @click="filter = f.value"
-        >
-          {{ f.label }}<template v-if="f.value !== 'all'"> · {{ counts[f.value] }}</template>
-        </button>
-      </div>
-
-      <p v-if="!visible.length" class="empty">
-        {{ filter === 'pending' ? 'Tout est traité pour cette équipe.' : 'Aucune réponse.' }}
-      </p>
-
-      <div class="deck">
-      <AdminSubmissionCard
-        v-for="s in visible"
-        :key="s.id"
-        :submission="s"
-        :mission="missionById.get(s.mission_id)!"
-        :max-validations="maxValidationsFor(s)"
-        :review="review"
-        :remove="deleteSubmission"
-      />
-      </div>
-
-      <AppButton v-if="filter === 'pending' && !counts.pending && nextPendingTeam" variant="dark" block @click="router.replace(`/admin/parties/${gameId}/validation/${nextPendingTeam.id}`)">
-        Équipe suivante à traiter : {{ nextPendingTeam.name }} <ChevronRight :size="18" aria-hidden="true" />
-      </AppButton>
-
+      <section class="panel">
+        <h2 class="panel__title">Réponses</h2>
+        <p v-if="!answered.length" class="empty">Aucune réponse pour l’instant.</p>
+        <ul class="lines">
+          <li v-for="l in answered" :key="l.mission.id">
+            <NuxtLink :to="reviewLink(l.mission.id)" class="line">
+              <span class="line__title">{{ l.mission.title }}</span>
+              <span class="line__detail">
+                <strong v-if="l.pending" class="line__pending">{{ l.pending }} à vérifier</strong>
+                <template v-else>{{ l.items.length }} envoi{{ l.items.length > 1 ? 's' : '' }}</template>
+              </span>
+              <span class="line__points">{{ l.points }} pts<small v-if="l.bonus"> dont {{ l.bonus }} de bonus</small></span>
+            </NuxtLink>
+          </li>
+        </ul>
+      </section>
       </div>
 
       <aside class="split__side" aria-label="Score et missions sans réponse">
@@ -182,12 +130,11 @@ const filters: { value: Filter; label: string }[] = [
         :add="(points, reason) => addAdjustment(team!.id, points, reason)"
         :remove="deleteAdjustment"
       />
-      <section v-if="missionsWithoutAnswer.length" class="panel">
-        <h2 class="panel__title">Missions sans réponse · {{ missionsWithoutAnswer.length }}</h2>
+      <section v-if="unanswered.length" class="panel">
+        <h2 class="panel__title">Sans réponse</h2>
         <ul class="no-answer">
-          <li v-for="m in missionsWithoutAnswer" :key="m.id">
-            <span>{{ m.title }}</span>
-            <StatusBadge :status="gameOver ? 'refused' : 'todo'" />
+          <li v-for="l in unanswered" :key="l.mission.id">
+            <NuxtLink :to="reviewLink(l.mission.id)">{{ l.mission.title }}</NuxtLink>
           </li>
         </ul>
       </section>
@@ -312,26 +259,56 @@ const filters: { value: Filter; label: string }[] = [
   font-size: 0.75rem;
 }
 
-.filters {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: var(--space-2);
+.lines {
+  margin: 0;
+  padding: 0;
+  list-style: none;
 }
 
-.filter {
-  min-height: var(--tap-min);
-  padding: 0 var(--space-2);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-pill);
-  background: var(--color-surface);
-  font-size: 0.875rem;
+.lines li + li {
+  border-top: 1px solid var(--color-border);
+}
+
+.line {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  min-height: 50px;
+  color: var(--color-text);
+  text-decoration: none;
+}
+
+.line:hover .line__title {
+  text-decoration: underline;
+}
+
+.line__title {
+  flex: 1;
+  min-width: 0;
   font-weight: 600;
+  overflow-wrap: anywhere;
 }
 
-.filter.is-active {
-  border-color: var(--color-text);
-  background: var(--color-text);
-  color: var(--color-surface);
+.line__detail {
+  color: var(--color-text-muted);
+}
+
+.line__pending {
+  color: var(--admin-todo-text);
+}
+
+.line__points {
+  min-width: 70px;
+  text-align: right;
+}
+
+.line__points small {
+  display: block;
+  color: var(--color-text-muted);
+}
+
+.no-answer a {
+  color: var(--color-text);
 }
 
 .panel {
