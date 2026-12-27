@@ -110,6 +110,8 @@ export interface Submission {
   distance_m: number | null
   team_comment: string | null
   admin_comment: string | null
+  /** Nombre de validations accordées à cette réponse (absent avant la migration 0015). */
+  validation_count?: number
   bonus_count: number
   bonus_state: BonusState
   reviewed_at: string | null

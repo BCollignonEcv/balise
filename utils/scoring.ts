@@ -11,6 +11,11 @@ export interface MissionProgress {
   completed: boolean
 }
 
+/** Une réponse validée peut compter pour plusieurs validations (plusieurs photos différentes). */
+export function validationsOf(submission: Submission): number {
+  return submission.status === 'validated' ? submission.validation_count ?? 1 : 0
+}
+
 /**
  * Statut d'une mission pour une équipe.
  * - Pendant la partie, un refus ne ferme jamais la mission : elle reste « à faire ».
@@ -18,7 +23,7 @@ export interface MissionProgress {
  */
 export function missionProgress(mission: Mission, submissions: Submission[], gameOver: boolean): MissionProgress {
   const own = submissions.filter(s => s.mission_id === mission.id)
-  const validatedCount = own.filter(s => s.status === 'validated').length
+  const validatedCount = own.reduce((sum, s) => sum + validationsOf(s), 0)
   const pendingCount = own.filter(s => s.status === 'pending').length
   const latest = own.reduce<Submission | null>((acc, s) => (!acc || s.created_at > acc.created_at ? s : acc), null)
 
@@ -36,11 +41,11 @@ export function missionProgress(mission: Mission, submissions: Submission[], gam
   }
 }
 
-/** Points d'une soumission : base + bonus obtenus, uniquement si validée. */
+/** Points d'une soumission : base (× validations accordées) + bonus obtenus, uniquement si validée. */
 export function submissionPoints(submission: Submission, mission: Mission | undefined) {
   if (submission.status !== 'validated' || !mission) return { base: 0, bonus: 0 }
   return {
-    base: mission.base_points,
+    base: mission.base_points * validationsOf(submission),
     bonus: submission.bonus_count * (mission.bonus_points ?? 0),
   }
 }

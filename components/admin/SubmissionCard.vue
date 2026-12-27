@@ -6,15 +6,21 @@ import type { MissionWithSecret } from '~/composables/useAdminReview'
 const props = defineProps<{
   submission: TeamSubmission
   mission: MissionWithSecret
+  /** Nombre de validations encore attribuables à cette réponse (1 = pas de choix à proposer). */
+  maxValidations: number
   /** Affiche l'équipe (vue globale). */
   team?: Team | null
-  review: (s: TeamSubmission, status: SubmissionStatus, bonus?: number, comment?: string) => Promise<void>
+  review: (s: TeamSubmission, status: SubmissionStatus, bonus?: number, comment?: string, validations?: number) => Promise<void>
   remove: (s: TeamSubmission) => Promise<void>
 }>()
 
 const s = computed(() => props.submission)
+const validationCount = ref(props.submission.validation_count ?? 1)
+/** Mission répétable : une réponse avec plusieurs photos peut compter plusieurs fois. */
+const canCount = computed(() => props.submission.validation_count !== undefined && props.maxValidations > 1)
 const hasBonus = computed(() => !!props.mission.bonus_label)
-const bonusMax = computed(() => props.mission.bonus_max ?? 0)
+/** Le bonus maximum s'applique à chaque validation accordée. */
+const bonusMax = computed(() => (props.mission.bonus_max ?? 0) * validationCount.value)
 const bonusPoints = computed(() => props.mission.bonus_points ?? 0)
 
 /* Formulaire de décision : ouvert d'office si une action est attendue. */
@@ -26,16 +32,28 @@ const error = ref<string | null>(null)
 
 watch(() => props.submission.updated_at, () => {
   editing.value = needsReview(props.submission)
+  validationCount.value = props.submission.validation_count ?? 1
   bonusCount.value = props.submission.bonus_count
   comment.value = props.submission.admin_comment ?? ''
 })
 
-const totalIfValidated = computed(() => props.mission.base_points + bonusCount.value * bonusPoints.value)
+// Moins de validations accordées, ou une autre réponse validée entre-temps : on reste dans les limites.
+watch(() => props.maxValidations, (max) => {
+  validationCount.value = Math.min(validationCount.value, max)
+})
+watch(bonusMax, (max) => {
+  bonusCount.value = Math.min(bonusCount.value, max)
+})
+
+const totalIfValidated = computed(() => props.mission.base_points * validationCount.value + bonusCount.value * bonusPoints.value)
 
 const statusPill = computed(() => {
   const { status, auto_validated: auto } = s.value
   if (status === 'pending') return { tone: 'pending', label: 'En attente' }
-  if (status === 'validated') return { tone: 'validated', label: auto ? 'Validée auto' : 'Validée' }
+  if (status === 'validated') {
+    const times = validationsOf(s.value)
+    return { tone: 'validated', label: `${auto ? 'Validée auto' : 'Validée'}${times > 1 ? ` × ${times}` : ''}` }
+  }
   return { tone: 'refused', label: auto ? 'Refusée auto' : 'Refusée' }
 })
 
@@ -52,7 +70,7 @@ async function decide(status: SubmissionStatus) {
   busy.value = true
   error.value = null
   try {
-    await props.review(s.value, status, status === 'validated' ? bonusCount.value : 0, comment.value)
+    await props.review(s.value, status, status === 'validated' ? bonusCount.value : 0, comment.value, validationCount.value)
   }
   catch (e) {
     error.value = (e as Error).message
@@ -114,6 +132,23 @@ async function destroy() {
 
     <!-- Décision -->
     <template v-if="editing">
+      <div v-if="canCount" class="bonus">
+        <div class="bonus__text">
+          <strong>Validations accordées</strong>
+          <span class="muted">{{ mission.base_points }} pts chacune · encore {{ maxValidations }} possible{{ maxValidations > 1 ? 's' : '' }} pour l’équipe<template v-if="s.media.length > 1"> · {{ s.media.length }} fichiers joints</template></span>
+          <span class="bonus__earned">+{{ validationCount * mission.base_points }} pts</span>
+        </div>
+        <div class="stepper">
+          <button type="button" class="stepper__btn" :disabled="validationCount <= 1 || busy" aria-label="Retirer une validation" @click="validationCount--">
+            <Minus :size="18" aria-hidden="true" />
+          </button>
+          <span class="stepper__value">{{ validationCount }} / {{ maxValidations }}</span>
+          <button type="button" class="stepper__btn" :disabled="validationCount >= maxValidations || busy" aria-label="Ajouter une validation" @click="validationCount++">
+            <Plus :size="18" aria-hidden="true" />
+          </button>
+        </div>
+      </div>
+
       <div v-if="hasBonus" class="bonus">
         <div class="bonus__text">
           <strong>Bonus obtenus</strong>

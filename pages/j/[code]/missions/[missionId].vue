@@ -118,7 +118,10 @@ function onSubmitted(r: SubmitResult) {
 }
 
 function submissionLabel(s: TeamSubmission) {
-  if (s.status === 'validated') return s.auto_validated ? 'Validée automatiquement' : 'Validée'
+  if (s.status === 'validated') {
+    const times = validationsOf(s)
+    return `${s.auto_validated ? 'Validée automatiquement' : 'Validée'}${times > 1 ? ` × ${times}` : ''}`
+  }
   if (s.status === 'refused') return 'Refusée'
   return 'En attente'
 }

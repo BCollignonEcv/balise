@@ -11,8 +11,9 @@ export function needsReview(s: TeamSubmission) {
 }
 
 const REVIEW_ERRORS: Record<string, string> = {
-  max_reached: 'Impossible : cette équipe a déjà atteint le nombre maximum de validations pour cette mission.',
+  max_reached: 'Impossible : le nombre maximum de validations de cette mission serait dépassé pour cette équipe.',
   invalid_bonus: 'Nombre de bonus invalide.',
+  invalid_validation_count: 'Nombre de validations invalide.',
   submission_not_found: 'Cette réponse n’existe plus.',
 }
 
@@ -115,14 +116,25 @@ export function useAdminReview(gameId: string) {
     )
   }
 
+  /** Nombre de validations encore attribuables à cette réponse (plafond de la mission − autres réponses validées). */
+  function maxValidationsFor(submission: TeamSubmission) {
+    const max = missionById.value.get(submission.mission_id)?.max_validations ?? 1
+    const others = submissions.value
+      .filter(s => s.id !== submission.id && s.team_id === submission.team_id && s.mission_id === submission.mission_id)
+      .reduce((sum, s) => sum + validationsOf(s), 0)
+    return Math.max(1, max - others)
+  }
+
   /* ---- Actions ---- */
 
-  async function review(submission: TeamSubmission, status: SubmissionStatus, bonusCount = 0, comment = '') {
+  async function review(submission: TeamSubmission, status: SubmissionStatus, bonusCount = 0, comment = '', validationCount = 1) {
     const { error: err } = await supabase.rpc('review_submission', {
       p_submission_id: submission.id,
       p_status: status,
       p_bonus_count: bonusCount,
       p_comment: comment,
+      // Absent avant la migration 0015 : le paramètre serait alors inconnu du serveur
+      ...(submission.validation_count === undefined ? {} : { p_validation_count: validationCount }),
     })
     if (err) throw new Error(reviewError(err))
     await fetchSubmissions()
@@ -158,7 +170,7 @@ export function useAdminReview(gameId: string) {
 
   return {
     game, teams, missions, submissions, adjustments, loading, error,
-    missionById, teamById, pendingCount, scoreOf,
+    missionById, teamById, pendingCount, maxValidationsFor, scoreOf,
     review, deleteSubmission, addAdjustment, deleteAdjustment, removeMediaFiles,
   }
 }

@@ -9,7 +9,7 @@ const gameId = route.params.id as string
 
 const {
   game, teams, missions, submissions, adjustments, loading, error,
-  missionById, teamById, pendingCount, scoreOf,
+  missionById, teamById, pendingCount, scoreOf, maxValidationsFor,
   review, deleteSubmission, addAdjustment, deleteAdjustment,
 } = useAdminReview(gameId)
 
@@ -167,6 +167,7 @@ const filters: { value: Filter; label: string }[] = [
         :key="s.id"
         :submission="s"
         :mission="missionById.get(s.mission_id)!"
+        :max-validations="maxValidationsFor(s)"
         :review="review"
         :remove="deleteSubmission"
       />

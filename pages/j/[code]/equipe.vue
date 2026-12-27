@@ -32,10 +32,11 @@ const breakdown = computed(() =>
   data.value.missions
     .map((mission) => {
       const validated = data.value.submissions.filter(s => s.mission_id === mission.id && s.status === 'validated')
-      const base = validated.length * mission.base_points
+      const count = validated.reduce((sum, s) => sum + validationsOf(s), 0)
+      const base = count * mission.base_points
       const bonus = validated.reduce((sum, s) => sum + s.bonus_count * (mission.bonus_points ?? 0), 0)
       const bonusPending = validated.some(s => s.bonus_state === 'pending')
-      return { mission, count: validated.length, base, bonus, total: base + bonus, bonusPending }
+      return { mission, count, base, bonus, total: base + bonus, bonusPending }
     })
     .filter(line => line.count > 0),
 )
