@@ -147,6 +147,13 @@ onMounted(load)
   border-bottom: 1px solid #C9C3B6;
 }
 
+/* À côté du menu latéral : onglets à la hauteur de « Partie, Équipes, Thème, Réglages » */
+@media (min-width: 900px) {
+  .tabs {
+    margin-top: -10px;
+  }
+}
+
 .tab {
   display: inline-flex;
   align-items: center;

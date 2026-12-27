@@ -96,25 +96,13 @@ function onPickerClosed() {
   nothingReceived.value = true
 }
 
-let leftAtOpen = 0
-
 async function onFilesPicked(picked: File[]) {
   awaitingFiles.value = false
   nothingReceived.value = false
   fileErrors.value = []
-  // Places à l'ouverture du sélecteur : si un coéquipier en a pris une entre-temps, on garde
-  // les photos et on l'explique (voir excess), au lieu de les écarter.
-  const room = Math.max(0, Math.max(props.filesLeft, leftAtOpen) - files.value.length)
-  if (picked.length > room) {
-    fileErrors.value.push(room
-      ? `Il ne reste que ${room} place${room > 1 ? 's' : ''} : les fichiers suivants n’ont pas été ajoutés.`
-      : 'Ton équipe a atteint le nombre maximum de photos pour cette mission.')
-  }
-
-  const batch = picked.slice(0, room)
   try {
-    for (const [index, file] of batch.entries()) {
-      preparing.value = { current: index + 1, total: batch.length }
+    for (const [index, file] of picked.entries()) {
+      preparing.value = { current: index + 1, total: picked.length }
       const result = await prepareFile(file)
       if (typeof result === 'string') fileErrors.value.push(result)
       else files.value.push(result)
@@ -125,15 +113,12 @@ async function onFilesPicked(picked: File[]) {
   }
 }
 
-/** Fichiers prêts en trop : un coéquipier en a envoyé entre-temps. */
-const excess = computed(() => (submitting.value ? 0 : Math.max(0, files.value.length - props.filesLeft)))
+/** Fichiers en trop (trop choisis, ou places prises entre-temps) : tous restent affichés, l'envoi est bloqué. */
+const excess = computed(() => (submitting.value || preparing.value ? 0 : Math.max(0, files.value.length - props.filesLeft)))
 
 const pickerProps = computed(() => ({
   disabled: submitting.value || !!preparing.value || files.value.length >= props.filesLeft,
-  onOpen: () => {
-    awaitingFiles.value = true
-    leftAtOpen = props.filesLeft
-  },
+  onOpen: () => { awaitingFiles.value = true },
   onPick: onFilesPicked,
   onCancel: onPickerClosed,
   onNoresponse: () => { nothingReceived.value = true },
@@ -300,8 +285,10 @@ const commentPlaceholder = computed(() =>
         </p>
       </div>
       <PlayerBrowserNotice :code="gameCode" joined />
-      <p v-if="excess && !blockedReason" class="nothing" role="alert">
-        Un coéquipier a envoyé des photos entre-temps : retire {{ excess }} fichier{{ excess > 1 ? 's' : '' }} pour pouvoir envoyer.
+      <p v-if="excess && !blockedReason" class="form-error" role="alert">
+        Trop de fichiers : {{ files.length }} choisi{{ files.length > 1 ? 's' : '' }},
+        {{ filesLeft }} place{{ filesLeft > 1 ? 's' : '' }} restante{{ filesLeft > 1 ? 's' : '' }} pour ton équipe.
+        Retire {{ excess }} fichier{{ excess > 1 ? 's' : '' }} pour pouvoir envoyer.
       </p>
       <ul v-if="fileErrors.length" class="errors">
         <li v-for="err in fileErrors" :key="err">{{ err }}</li>
