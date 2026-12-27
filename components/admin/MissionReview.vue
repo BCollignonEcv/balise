@@ -80,6 +80,8 @@ const adding = ref(false)
 const addInput = ref<HTMLInputElement | null>(null)
 const accept = computed(() =>
   [props.mission.answer_types.includes('photo') && 'image/*', props.mission.answer_types.includes('video') && 'video/*'].filter(Boolean).join(','))
+const addLabel = computed(() =>
+  accept.value === 'image/*' ? 'Ajouter une photo' : accept.value === 'video/*' ? 'Ajouter une vidéo' : 'Ajouter une photo ou une vidéo')
 
 async function onAdd(event: Event) {
   const input = event.target as HTMLInputElement
@@ -108,9 +110,6 @@ function destroy(item: AnswerItem) {
   const team = current.value?.team.name
   removeItem(item, item.kind === 'manual' ? `Validation de ${team} annulée` : `${KIND_LABEL[item.kind]} de ${team} supprimé${['photo', 'video', 'gps'].includes(item.kind) ? 'e' : ''}`)
 }
-
-/** Une seule photo ou vidéo : elle est montrée entière et en grand. */
-const single = computed(() => current.value?.items.length === 1 && !!current.value.items[0]!.media)
 
 /* ---- Vue agrandie ---- */
 const openId = ref<string | null>(null)
@@ -155,18 +154,14 @@ const KIND_LABEL = { photo: 'Photo', video: 'Vidéo', text: 'Texte', gps: 'Posit
       </div>
 
       <template v-if="current">
-        <input v-if="accept" ref="addInput" class="add-input" type="file" :accept="accept" multiple hidden @change="onAdd">
         <div v-if="current.items.length" class="bar">
           <AppButton v-if="pendingItems.length" variant="dark" @click="openId = pendingItems[0]!.id">
             <Maximize2 :size="16" aria-hidden="true" /> Corriger en grand
           </AppButton>
-          <AppButton v-if="accept" variant="outline" :loading="adding" @click="addInput?.click()">
-            <Plus :size="16" aria-hidden="true" /> Ajouter<span class="visually-hidden"> un fichier à la place de {{ current.team.name }}</span>
-          </AppButton>
           <span class="bar__hint">Au survol : refuser à gauche, valider à droite</span>
         </div>
 
-        <ul v-if="current.items.length" class="grid" :class="{ 'is-single': single }">
+        <ul v-if="current.items.length" class="grid">
           <li v-for="(item, i) in current.items" :key="item.id" class="item" :class="[`item--${item.status}`, { 'is-settled': settledId === item.id, 'item--words': !item.media }]" @mouseleave="settledId = null">
             <button
               type="button"
@@ -221,9 +216,6 @@ const KIND_LABEL = { photo: 'Photo', video: 'Vidéo', text: 'Texte', gps: 'Posit
           <AppButton variant="outline" :loading="adding" @click="validateAnyway">
             <PackageCheck :size="16" aria-hidden="true" /> Valider quand même
           </AppButton>
-          <AppButton v-if="accept" variant="outline" :loading="adding" @click="addInput?.click()">
-            <Plus :size="16" aria-hidden="true" /> Ajouter<span class="visually-hidden"> un fichier à la place de {{ current.team.name }}</span>
-          </AppButton>
         </div>
       </template>
     </div>
@@ -236,6 +228,12 @@ const KIND_LABEL = { photo: 'Photo', video: 'Vidéo', text: 'Texte', gps: 'Posit
           <p class="muted">{{ formula }}<template v-if="mission.max_validations > 1">, maximum {{ mission.max_validations }}</template></p>
         </div>
         <NuxtLink :to="`/admin/parties/${mission.game_id}/validation/${current.team.id}`" class="link">Score et ajustements de l’équipe</NuxtLink>
+        <template v-if="accept">
+          <AppButton variant="outline" block :loading="adding" @click="addInput?.click()">
+            <Plus :size="16" aria-hidden="true" /> {{ addLabel }}<span class="visually-hidden"> à la place de {{ current.team.name }}</span>
+          </AppButton>
+          <input ref="addInput" type="file" :accept="accept" multiple hidden @change="onAdd">
+        </template>
       </section>
 
       <section v-if="mission.bonus_label" class="panel side-card">
@@ -417,38 +415,6 @@ const KIND_LABEL = { photo: 'Photo', video: 'Vidéo', text: 'Texte', gps: 'Posit
 .item--validated .item__open > *,
 .item--refused .item__open > * {
   opacity: 0.55;
-}
-
-/* Une seule photo : la case épouse l'image, entière et bien visible */
-.is-single {
-  display: block;
-}
-
-.is-single .item {
-  width: fit-content;
-  min-width: min(100%, 280px);
-  max-width: 100%;
-  aspect-ratio: auto;
-}
-
-.is-single .item__open {
-  position: relative;
-  width: 100%;
-  min-height: 210px;
-}
-
-.is-single .item__open img,
-.is-single .item__open video {
-  display: block;
-  width: auto;
-  max-width: 100%;
-  height: auto;
-  max-height: max(320px, calc(100vh - 350px));
-  object-fit: contain;
-}
-
-.is-single .item .item__open > * {
-  opacity: 1;
 }
 
 .item__play {
