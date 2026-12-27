@@ -101,6 +101,8 @@ export type SubmissionStatus = 'pending' | 'validated' | 'refused'
 export type BonusState = 'none' | 'pending' | 'reviewed'
 
 /** Élément envoyé (ou ajouté par l'organisateur), jugé séparément. */
+export type RefusalReason = 'duplicate' | 'nobody' | 'off_topic' | 'unreadable'
+
 export interface AnswerItem {
   id: string
   submission_id: string
@@ -118,6 +120,10 @@ export interface AnswerItem {
   /** Validations que vaut l'élément une fois validé ; 0 = il en accompagne un autre. */
   weight: number
   admin_comment: string | null
+  refusal_reason: RefusalReason | null
+  reviewed_at: string | null
+  /** Photos ressemblantes déclarées différentes par l'organisateur (demandé par lui seulement). */
+  not_duplicate_of?: string[]
   created_at: string
   participant: { name: string } | null
   media: SubmissionMedia | null
@@ -158,6 +164,9 @@ export interface SubmissionMedia {
   width: number | null
   height: number | null
   duration_s: number | null
+  /** Empreintes (null pour les fichiers envoyés avant leur ajout). */
+  file_hash: string | null
+  visual_hash: string | null
   created_at: string
 }
 

@@ -18,6 +18,7 @@ interface PlayerGameData {
 
 let channel: RealtimeChannel | null = null
 let refreshTimer: ReturnType<typeof setTimeout> | undefined
+let noticeTimer: ReturnType<typeof setTimeout> | undefined
 
 /**
  * Missions de la partie + soumissions et ajustements de l'équipe, tenus à jour
@@ -25,6 +26,7 @@ let refreshTimer: ReturnType<typeof setTimeout> | undefined
  */
 export function usePlayerGameData() {
   const supabase = usePlayerSupabase()
+  const { state: session } = usePlayerSession()
   const data = useState<PlayerGameData>('player-game-data', () => ({
     key: null,
     missions: [],
@@ -57,13 +59,30 @@ export function usePlayerGameData() {
       return
     }
     data.value.missions = missionsRes.data as Mission[]
-    data.value.submissions = submissionsRes.data as unknown as TeamSubmission[]
+    data.value.submissions = holdRefusals(submissionsRes.data as unknown as TeamSubmission[], () => fetchAll(gameId, teamId))
     data.value.adjustments = adjustmentsRes.data as ScoreAdjustment[]
     data.value.sessions = sortSessions(sessionsRes.data as GameSession[])
     data.value.upcoming = upcomingRes.data as UpcomingMission[]
     data.value.teamSize = membersRes.count ?? 1
     data.value.error = null
     data.value.loaded = true
+  }
+
+  /** Refus trop récents : encore « en attente » pour l'équipe, puis relus une fois le délai passé. */
+  function holdRefusals(submissions: TeamSubmission[], reload: () => void): TeamSubmission[] {
+    clearTimeout(noticeTimer)
+    let wait = 0
+    const shown = submissions.map(s => ({
+      ...s,
+      items: s.items.map((item) => {
+        const left = refusalWait(item, Date.now() + session.value.clockOffsetMs)
+        if (!left) return item
+        wait = Math.max(wait, left)
+        return { ...item, status: 'pending' as const, refusal_reason: null }
+      }),
+    }))
+    if (wait) noticeTimer = setTimeout(reload, wait + 100)
+    return shown
   }
 
   /** Recharge en regroupant les événements rapprochés (plusieurs changements d'affilée). */
@@ -96,6 +115,7 @@ export function usePlayerGameData() {
 
   function stop() {
     clearTimeout(refreshTimer)
+    clearTimeout(noticeTimer)
     if (channel) supabase.removeChannel(channel)
     channel = null
     data.value.key = null

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Check, RotateCcw } from '@lucide/vue'
+import { Check, Copy, RotateCcw, Save } from '@lucide/vue'
 import type { Game } from '~/types/database'
 import type { MissionStatus } from '~/types/game'
 
@@ -245,7 +245,8 @@ onMounted(() => {
 
 <template>
   <div class="page">
-    <AdminTopBar title="Thème de la partie" :subtitle="game?.name" />
+    <AdminTopBar title="Réglages" />
+    <AdminSettingsTabs />
 
     <p v-if="loading" class="empty">Chargement…</p>
     <p v-else-if="loadError" class="form-error" role="alert">{{ loadError }}</p>
@@ -499,9 +500,9 @@ onMounted(() => {
           <template v-else>Thème à jour</template>
         </p>
         <p v-if="saveError" class="form-error">{{ saveError }}</p>
-        <AppButton class="savebar__button" variant="secondary" :disabled="!dirty" :loading="saving" @click="save">
+        <AdminActionButton class="savebar__button" variant="dark" :icon="Save" :disabled="!dirty" :loading="saving" @click="save">
           {{ saving ? 'Enregistrement…' : 'Enregistrer le thème' }}
-        </AppButton>
+        </AdminActionButton>
       </div>
       <!-- Repartir d'un thème -->
       <section class="panel">
@@ -511,11 +512,9 @@ onMounted(() => {
             <option value="">Thème d’une autre partie…</option>
             <option v-for="g in otherGames" :key="g.id" :value="g.id">{{ g.name }}</option>
           </select>
-          <AppButton variant="outline" :disabled="!sourceGameId" @click="copyFrom">Reprendre</AppButton>
         </div>
-        <AppButton variant="danger" @click="resetToDefault">
-          <RotateCcw :size="16" aria-hidden="true" /> Revenir au thème par défaut
-        </AppButton>
+        <AdminActionButton :icon="Copy" :disabled="!sourceGameId" @click="copyFrom">Reprendre ce thème</AdminActionButton>
+        <AdminActionButton variant="danger" :icon="RotateCcw" @click="resetToDefault">Revenir au thème par défaut</AdminActionButton>
       </section>
       </aside>
       </div>
@@ -712,6 +711,11 @@ onMounted(() => {
   background: var(--color-surface);
 }
 
+.savebar .savebar__button {
+  width: auto;
+  gap: 16px;
+}
+
 .savebar--dirty {
   background: var(--status-pending-bg);
 }
@@ -749,6 +753,10 @@ onMounted(() => {
     display: grid;
     justify-content: stretch;
     gap: 12px;
+  }
+
+  .savebar .savebar__button {
+    width: 100%;
   }
 
   .savebar__text {

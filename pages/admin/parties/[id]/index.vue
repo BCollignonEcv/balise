@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Check, Copy } from '@lucide/vue'
+import { ArrowRight, Check, Copy } from '@lucide/vue'
 
 definePageMeta({ layout: 'partie', key: route => route.path })
 
@@ -47,6 +47,19 @@ const toReview = computed(() =>
 const nextMission = computed(() => missions.value.find(m => toReview.value.some(r => r.mission.id === m.id)) ?? null)
 const reviewLink = (missionId: string) => ({ path: `${base}/missions/${missionId}`, query: { onglet: 'correction' } })
 
+/**
+ * Correction d'une équipe : sa première mission à corriger. Si tout est corrigé, la première
+ * à laquelle elle a répondu, ou la première de la partie.
+ */
+function teamLink(teamId: string) {
+  const answered = (pendingOnly: boolean) => missions.value.find(m => submissions.value.some(s =>
+    s.team_id === teamId && s.mission_id === m.id && (!pendingOnly || itemsToReview(s) > 0)))
+  const mission = answered(true) ?? answered(false) ?? missions.value[0]
+  if (!mission) return `${base}/validation/${teamId}`
+  const { path, query } = reviewLink(mission.id)
+  return { path, query: { ...query, equipe: teamId } }
+}
+
 const answers = (n: number) => `${n} envoi${n > 1 ? 's' : ''}`
 </script>
 
@@ -84,7 +97,7 @@ const answers = (n: number) => `${n} envoi${n > 1 ? 's' : ''}`
           </p>
           <ol v-else class="rows">
             <li v-for="row in ranking" :key="row.team.id">
-              <NuxtLink :to="`${base}/validation/${row.team.id}`" class="row row--team">
+              <NuxtLink :to="teamLink(row.team.id)" class="row row--team">
                 <span class="row__rank">{{ row.rank }}</span>
                 <AdminTeamDot :color="row.team.color" />
                 <span class="row__name">{{ row.team.name }}</span>
@@ -119,16 +132,13 @@ const answers = (n: number) => `${n} envoi${n > 1 ? 's' : ''}`
         <section class="panel side-card">
           <h2 class="panel__title">Correction</h2>
           <p class="muted">{{ pendingCount() ? `${answers(pendingCount())} à corriger` : 'Tout est corrigé.' }}</p>
-          <AppButton v-if="nextMission" variant="dark" block :to="reviewLink(nextMission.id)">Reprendre la correction</AppButton>
+          <AdminActionButton v-if="nextMission" variant="dark" :icon="ArrowRight" :to="reviewLink(nextMission.id)">Reprendre la correction</AdminActionButton>
         </section>
         <section class="panel side-card">
           <h2 class="panel__title">Lien joueurs</h2>
           <p class="link">{{ shareUrl }}</p>
           <p class="muted">Code de la partie : <strong class="code">{{ game.code }}</strong></p>
-          <AppButton variant="outline" block @click="copyLink">
-            <component :is="copied ? Check : Copy" :size="16" aria-hidden="true" />
-            {{ copied ? 'Lien copié' : 'Copier le lien' }}
-          </AppButton>
+          <AdminActionButton :icon="copied ? Check : Copy" @click="copyLink">{{ copied ? 'Lien copié' : 'Copier le lien' }}</AdminActionButton>
           <p v-if="copyFailed" role="status">Copie impossible : sélectionne le lien ci-dessus.</p>
         </section>
       </aside>
@@ -161,7 +171,7 @@ const answers = (n: number) => `${n} envoi${n > 1 ? 's' : ''}`
   align-items: center;
   justify-content: space-between;
   gap: var(--space-4);
-  padding: 0 6px 4px;
+  padding: 0 0 4px;
 }
 
 .head__text {
@@ -170,7 +180,7 @@ const answers = (n: number) => `${n} envoi${n > 1 ? 's' : ''}`
 
 .head__title {
   overflow-wrap: anywhere;
-  font-size: clamp(2rem, 6vw, 2.6875rem);
+  font-size: clamp(1.75rem, 5vw, 2.125rem);
   line-height: 1.1;
 }
 

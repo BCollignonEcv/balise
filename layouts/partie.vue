@@ -23,7 +23,7 @@ onBeforeUnmount(stop)
   <div class="admin shell">
     <a href="#contenu" class="shell__skip">Aller au contenu</a>
     <header class="shell__phone-top">
-      <AdminBrand />
+      <AdminBrand :to="`/admin/parties/${gameId}`" />
       <NuxtLink to="/admin" class="shell__all">Mes parties</NuxtLink>
     </header>
     <aside class="shell__menu"><AdminGameMenu :game-id="gameId" /></aside>

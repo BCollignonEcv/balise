@@ -61,7 +61,7 @@ const reviewLink = (missionId: string) =>
     <AdminTopBar
       :title="game?.name ?? 'Validation'"
       :subtitle="subtitle"
-      :back="{ to: `/admin/parties/${gameId}`, label: 'Partie', phone: true }"
+      :back="{ to: `/admin/parties/${gameId}`, label: 'Résumé', phone: true }"
     >
       <template v-if="game" #aside>
         <AdminGameStatusPill :status="game.status" />

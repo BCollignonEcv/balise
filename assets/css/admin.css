@@ -154,7 +154,7 @@ body.is-admin {
 /* Cartes côte à côte, trois par ligne au maximum */
 .admin .deck {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(min(100%, max(340px, (100% - 36px) / 3)), 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, max(310px, (100% - 36px) / 3)), 1fr));
   align-items: start;
   gap: 18px;
 }

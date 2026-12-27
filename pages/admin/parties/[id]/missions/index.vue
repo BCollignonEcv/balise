@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { GripVertical, Plus } from '@lucide/vue'
+import { CalendarClock, GripVertical, Plus } from '@lucide/vue'
 import type { Game, GameSession, Mission } from '~/types/database'
 
 definePageMeta({ layout: 'partie' })
@@ -202,10 +202,8 @@ onMounted(load)
           <p v-if="missions.length > 1" class="summary">
             Glisse la poignée pour changer l’ordre<template v-if="isSplit"> ou la session</template>.
           </p>
-          <AppButton :to="`${base}/missions/nouvelle`" variant="dark" block>
-            <Plus :size="18" aria-hidden="true" /> Ajouter une mission
-          </AppButton>
-          <AppButton :to="`${base}/reglages`" variant="outline" block>{{ isSplit ? 'Modifier les sessions' : 'Créer des sessions' }}</AppButton>
+          <AdminActionButton variant="dark" :icon="Plus" :to="`${base}/missions/nouvelle`">Ajouter une mission</AdminActionButton>
+          <AdminActionButton :icon="CalendarClock" :to="`${base}/reglages`">{{ isSplit ? 'Modifier les sessions' : 'Créer des sessions' }}</AdminActionButton>
         </section>
       </aside>
       </div>

@@ -32,11 +32,11 @@ export const SUBMISSIONS_BUCKET = 'submissions'
 
 const itemSelect = (extra: string) =>
   '*, participant:participants(name), media:submission_media(*), items:answer_items(id, submission_id, kind, text_answer, lat, lng, accuracy_m, '
-  + `${extra}team_comment, status, auto_validated, weight, admin_comment, created_at, participant:participants(name), media:submission_media(*))`
+  + `${extra}team_comment, status, auto_validated, weight, admin_comment, refusal_reason, reviewed_at, created_at, participant:participants(name), media:submission_media(*))`
 
 /** Réponse d'une équipe avec tout ce qu'elle contient (requête Supabase). */
-export const SUBMISSION_SELECT = itemSelect('distance_m, ')
-/** Côté joueurs : sans la distance à la cible, pour ne pas guider au « chaud / froid ». */
+export const SUBMISSION_SELECT = itemSelect('distance_m, not_duplicate_of, ')
+/** Côté joueurs : sans la distance à la cible ni les ressemblances, pour ne pas guider au « chaud / froid ». */
 export const PLAYER_SUBMISSION_SELECT = itemSelect('')
 
 export function formatBytes(bytes: number): string {

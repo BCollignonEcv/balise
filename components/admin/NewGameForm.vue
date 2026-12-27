@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { Plus } from '@lucide/vue'
 import type { Game } from '~/types/database'
 
 /** Création d'une partie, vide ou à partir d'une autre (missions, sessions et thème). */
@@ -79,7 +80,7 @@ async function copy(sourceId: string, values: Values): Promise<string> {
       <span class="field__hint">Une copie reprend les missions, les sessions et le thème, sans les équipes.</span>
     </div>
     <p v-if="error" class="form-error" role="alert">{{ error }}</p>
-    <AppButton type="submit" variant="dark" block :loading="saving">{{ saving ? 'Création…' : 'Créer la partie' }}</AppButton>
+    <AdminActionButton type="submit" variant="dark" :icon="Plus" :loading="saving">{{ saving ? 'Création…' : 'Créer la partie' }}</AdminActionButton>
   </form>
 </template>
 

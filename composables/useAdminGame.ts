@@ -104,6 +104,9 @@ export function useAdminGame() {
   const game = computed(() => state.value.game)
   const groups = computed(() => groupMissions(state.value.missions, state.value.sessions, hasSessions(state.value.game, state.value.sessions)))
 
+  /** Numéro de chaque mission, dans l'ordre du menu. */
+  const numbers = computed(() => new Map(groups.value.flatMap(g => g.missions).map((m, i) => [m.id, i + 1])))
+
   /** Nombre de réponses à valider, par mission (comme dans l'onglet Correction). */
   const answersToReview = computed(() => {
     const counts = new Map<string, number>()
@@ -113,5 +116,5 @@ export function useAdminGame() {
     return counts
   })
 
-  return { state, game, groups, answersToReview, start, stop, refresh, scheduleRefresh }
+  return { state, game, groups, numbers, answersToReview, start, stop, refresh, scheduleRefresh }
 }

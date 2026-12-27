@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { AlignLeft, Camera, Crosshair, ImagePlus, MapPin, Trash2, Video } from '@lucide/vue'
+import { AlignLeft, Camera, Crosshair, ImagePlus, MapPin, Save, Trash2, Video } from '@lucide/vue'
 import { ANSWER_TYPE_LABELS, sortAnswerTypes, type AnswerType } from '~/types/game'
 import type { GameSession, Mission, MissionSecret, ValidationMode } from '~/types/database'
 import type { MissionFormValues, MissionImageChange } from '~/composables/useMissionAdmin'
@@ -375,9 +375,9 @@ function submit() {
     <h2 class="panel__title">Actions</h2>
     <p v-if="validationError || error" class="form-error" role="alert">{{ validationError || error }}</p>
 
-    <AppButton type="submit" variant="secondary" size="lg" block :loading="saving">
+    <AdminActionButton type="submit" variant="dark" :icon="Save" :loading="saving">
       {{ saving ? 'Enregistrement…' : submitLabel }}
-    </AppButton>
+    </AdminActionButton>
     <slot name="actions" />
     </div>
 

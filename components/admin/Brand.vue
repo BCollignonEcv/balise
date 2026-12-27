@@ -1,5 +1,10 @@
+<script setup lang="ts">
+/** Dans une partie, mène à son tableau de bord ; ailleurs, à la liste des parties. */
+withDefaults(defineProps<{ to?: string }>(), { to: '/admin' })
+</script>
+
 <template>
-  <NuxtLink to="/admin" class="brand"><span class="brand__dot" aria-hidden="true" />Balise</NuxtLink>
+  <NuxtLink :to="to" class="brand"><span class="brand__dot" aria-hidden="true" />Balise</NuxtLink>
 </template>
 
 <style scoped>

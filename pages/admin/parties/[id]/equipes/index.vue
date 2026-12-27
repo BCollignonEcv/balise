@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { GripVertical, Pencil, RotateCcw, Trash2 } from '@lucide/vue'
+import { GripVertical, Pencil, Plus, RotateCcw, Trash2, UserPlus } from '@lucide/vue'
 import type { Game, Participant, Team } from '~/types/database'
 
 definePageMeta({ layout: 'partie' })
@@ -232,7 +232,7 @@ const plural = (n: number, word: string) => `${n} ${word}${n > 1 ? 's' : ''}`
                 <option v-for="team in teams" :key="team.id" :value="team.id">{{ team.name }}</option>
               </select>
             </div>
-            <AppButton type="submit" variant="dark" block :disabled="!newNames.trim()" :loading="addingParticipants">Ajouter</AppButton>
+            <AdminActionButton type="submit" variant="dark" :icon="UserPlus" :disabled="!newNames.trim()" :loading="addingParticipants">Ajouter</AdminActionButton>
           </div>
         </form>
         <p v-if="addFeedback" class="feedback" role="status">{{ addFeedback }}</p>
@@ -250,7 +250,7 @@ const plural = (n: number, word: string) => `${n} ${word}${n > 1 ? 's' : ''}`
             <span class="field__label">Couleur</span>
             <div class="add__colors"><AdminColorPicker v-model="newTeam.color" :colors="TEAM_COLORS" /></div>
           </div>
-          <AppButton type="submit" variant="dark" block :disabled="!newTeam.name.trim()" :loading="addingTeam">Ajouter l’équipe</AppButton>
+          <AdminActionButton type="submit" variant="dark" :icon="Plus" :disabled="!newTeam.name.trim()" :loading="addingTeam">Ajouter l’équipe</AdminActionButton>
         </form>
       </section>
       </aside>

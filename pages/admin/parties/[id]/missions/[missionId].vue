@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Check, Trash2 } from '@lucide/vue'
+import { Check, Image, LayoutGrid, Trash2 } from '@lucide/vue'
 import type { MissionSecret } from '~/types/database'
 import type { MissionWithSecret } from '~/composables/useAdminReview'
 import type { MissionFormValues, MissionImageChange } from '~/composables/useMissionAdmin'
@@ -10,7 +10,7 @@ const route = useRoute()
 const supabase = useAdminSupabase()
 const gameId = route.params.id as string
 const missionId = route.params.missionId as string
-const { scheduleRefresh } = useAdminGame()
+const { numbers, scheduleRefresh } = useAdminGame()
 const { save, remove } = useMissionAdmin(gameId)
 const { sessions, load: loadSessions } = useMissionFormSessions(gameId)
 
@@ -32,11 +32,23 @@ const review = useMissionReview(gameId, missionId, () => mission.value?.max_vali
 /** Dans l'adresse : conservé en changeant de mission, et accessible par un lien. */
 const isReview = computed(() => route.query.onglet === 'correction')
 const tabs = computed(() => [
-  { label: 'Rédaction', query: {}, active: !isReview.value, count: 0 },
-  { label: 'Correction', query: { onglet: 'correction' }, active: isReview.value, count: pending.value },
+  { label: 'Rédaction', to: { query: {} }, active: !isReview.value, count: 0 },
+  { label: 'Correction', to: { query: { onglet: 'correction' } }, active: isReview.value, count: pending.value },
 ])
 /** Envois à vérifier, toutes équipes confondues : la somme des pastilles des équipes. */
 const pending = computed(() => review.submissions.value.reduce((sum, s) => sum + itemsToReview(s), 0))
+
+/* ---- Façon de corriger, gardée d'une fois sur l'autre ---- */
+const MODES = [
+  { value: 'single', label: 'Image par image', icon: Image },
+  { value: 'batch', label: 'Par sélection', icon: LayoutGrid },
+] as const
+const MODE_KEY = 'balise-correction'
+const mode = ref<'single' | 'batch'>(localStorage.getItem(MODE_KEY) === 'batch' ? 'batch' : 'single')
+function setMode(value: 'single' | 'batch') {
+  mode.value = value
+  localStorage.setItem(MODE_KEY, value)
+}
 
 const listUrl = `/admin/parties/${gameId}/missions`
 
@@ -94,20 +106,23 @@ onMounted(load)
 
 <template>
   <div class="page">
-    <AdminTopBar :title="mission?.title ?? 'Mission'" :back="{ to: listUrl, label: 'Missions', phone: true }" />
+    <AdminTopBar :title="mission?.title ?? 'Mission'" :number="numbers.get(missionId)" :back="{ to: listUrl, label: 'Missions', phone: true }">
+      <template v-if="mission && isReview" #aside>
+        <div class="mode" role="group" aria-label="Façon de corriger">
+          <button v-for="m in MODES" :key="m.value" type="button" class="mode__btn" :aria-pressed="mode === m.value" @click="setMode(m.value)">
+            <component :is="m.icon" :size="18" aria-hidden="true" /> {{ m.label }}
+          </button>
+        </div>
+      </template>
+    </AdminTopBar>
 
     <p v-if="loading" class="empty">Chargement…</p>
     <p v-else-if="loadError" class="form-error" role="alert">{{ loadError }}</p>
 
     <template v-else-if="mission">
-      <nav class="tabs" aria-label="Mission">
-        <NuxtLink v-for="t in tabs" :key="t.label" :to="{ query: t.query }" replace class="tab" :class="{ 'is-active': t.active }" :aria-current="t.active ? 'page' : undefined">
-          {{ t.label }}
-          <span v-if="t.count" class="tab__count">{{ t.count }}<span class="visually-hidden"> à vérifier</span></span>
-        </NuxtLink>
-      </nav>
+      <AdminTabs label="Mission" :tabs="tabs" replace />
 
-      <AdminMissionReview v-if="isReview" :mission="mission" :review="review" :initial-team="typeof route.query.equipe === 'string' ? route.query.equipe : null" />
+      <AdminMissionReview v-if="isReview" :mode="mode" :mission="mission" :review="review" :initial-team="typeof route.query.equipe === 'string' ? route.query.equipe : null" />
       <!-- Masqué et non retiré : une saisie en cours n'est pas perdue en passant sur Correction -->
       <AdminMissionForm
         v-show="!isReview"
@@ -122,9 +137,7 @@ onMounted(load)
       >
         <template #actions>
           <p v-if="version && !saving" class="saved" role="status"><Check :size="16" aria-hidden="true" /> Mission enregistrée</p>
-          <AppButton variant="danger" block :loading="deleting" @click="destroy">
-            <Trash2 :size="16" aria-hidden="true" /> Supprimer la mission
-          </AppButton>
+          <AdminActionButton variant="danger" :icon="Trash2" :loading="deleting" @click="destroy">Supprimer la mission</AdminActionButton>
           <p v-if="deleteError" class="form-error" role="alert">{{ deleteError }}</p>
         </template>
       </AdminMissionForm>
@@ -141,43 +154,43 @@ onMounted(load)
   padding: 0 var(--space-4) var(--space-8);
 }
 
-.tabs {
+.mode {
   display: flex;
-  gap: 26px;
-  border-bottom: 1px solid #C9C3B6;
+  gap: 4px;
+  padding: 5px;
+  border-radius: 17px;
+  background: var(--admin-tabs-bg);
 }
 
-/* À côté du menu latéral : onglets à la hauteur de « Partie, Équipes, Thème, Réglages » */
+/* Ne pousse pas les onglets, alignés sur le menu latéral */
 @media (min-width: 900px) {
-  .tabs {
-    margin-top: -10px;
+  .mode {
+    margin-block: -8px;
   }
 }
 
-.tab {
-  display: inline-flex;
+.mode__btn {
+  display: flex;
   align-items: center;
-  gap: 6px;
-  min-height: 46px;
-  margin-bottom: -1px;
-  border-bottom: 3px solid transparent;
+  gap: 8px;
+  height: 40px;
+  padding: 0 15px;
+  border: none;
+  border-radius: 12px;
+  background: transparent;
   color: var(--color-text);
+  font-size: 0.9375rem;
   font-weight: 600;
-  text-decoration: none;
+  white-space: nowrap;
 }
 
-.tab.is-active {
-  border-bottom-color: var(--color-text);
+.mode__btn:hover {
+  background: #E4E1DA;
 }
 
-.tab__count {
-  min-width: 26px;
-  padding: 3px 7px;
-  border-radius: 13px;
-  background: var(--admin-todo);
-  color: #1C1B19;
-  font-size: 0.8125rem;
-  text-align: center;
+.mode__btn[aria-pressed='true'] {
+  background: var(--color-surface);
+  box-shadow: 0 1px 3px rgba(40, 36, 30, .24);
 }
 
 .empty {

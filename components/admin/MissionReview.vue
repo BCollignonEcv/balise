@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { Check, Maximize2, Minus, PackageCheck, Play, Plus, Trash2, X } from '@lucide/vue'
-import type { AnswerItem, SubmissionStatus } from '~/types/database'
+import { Copy, Maximize2, Minus, PackageCheck, Plus, X } from '@lucide/vue'
+import type { AnswerItem, RefusalReason } from '~/types/database'
 import type { MissionWithSecret } from '~/composables/useAdminReview'
 import type { useMissionReview } from '~/composables/useMissionReview'
 
@@ -10,9 +10,11 @@ const props = defineProps<{
   review: ReturnType<typeof useMissionReview>
   /** Équipe à afficher en arrivant (lien depuis une autre page). */
   initialTeam?: string | null
+  /** Image par image, ou plusieurs à la fois. */
+  mode: 'single' | 'batch'
 }>()
 
-const { teams, byTeam, loaded, error, decide, setBonus, validateWithoutAnswer, addFile, removals, removeItem, undo, hold, release } = props.review
+const { teams, byTeam, loaded, error, decide, markDistinct, setBonus, validateWithoutAnswer, addFile, removals, removeItems, undo, hold, release } = props.review
 
 const rows = computed(() => teams.value.map((team) => {
   const submission = byTeam.value.get(team.id) ?? null
@@ -38,28 +40,128 @@ watch(rows, (list) => {
 }, { immediate: true })
 const current = computed(() => rows.value.find(r => r.team.id === teamId.value) ?? null)
 
-/** Prochaine équipe à corriger, dans l'ordre affiché. */
-const nextRow = computed(() => {
-  const i = rows.value.findIndex(r => r.team.id === teamId.value)
-  return [...rows.value.slice(i + 1), ...rows.value.slice(0, Math.max(0, i))].find(r => r.items.some(x => x.status === 'pending')) ?? null
+const { urls } = useSignedUrls(() => (current.value?.items ?? []).flatMap(i => (i.media ? [i.media.path] : [])), 'admin')
+
+/* ---- Doublons possibles ---- */
+const items = computed(() => current.value?.items ?? [])
+const groups = computed(() => duplicateGroups(items.value))
+const groupNumber = computed(() => new Map(groups.value.flatMap((g, n) => g.map(i => [i.id, n + 1] as const))))
+/** Les deux photos comparées. */
+const pairIds = ref<[string, string] | null>(null)
+const pair = computed(() => {
+  const found = pairIds.value?.map(id => items.value.find(i => i.id === id)).filter(i => !!i)
+  return found?.length === 2 ? found as [AnswerItem, AnswerItem] : null
 })
 
-const { urls } = useSignedUrls(() => (current.value?.items ?? []).flatMap(i => (i.media ? [i.media.path] : [])), 'admin')
+function compare(a: AnswerItem, b: AnswerItem) {
+  openId.value = null
+  refusedIds.value = []
+  // Dans l'ordre d'envoi
+  pairIds.value = items.value.indexOf(a) < items.value.indexOf(b) ? [a.id, b.id] : [b.id, a.id]
+}
+function compareWithTwin(item: AnswerItem) {
+  const group = groups.value.find(g => g.includes(item))
+  const twin = group?.find(i => i !== item)
+  if (twin) compare(item, twin)
+}
+function keepOne(item: AnswerItem) {
+  const other = pair.value?.find(i => i !== item)
+  pairIds.value = null
+  if (!other) return
+  decide([item], 'validated').catch(ignore)
+  decide([other], 'refused', () => 'duplicate').catch(ignore)
+  unselect([item, other])
+}
+function keepBoth() {
+  if (!pair.value) return
+  const [a, b] = pair.value
+  pairIds.value = null
+  markDistinct(a, [b]).catch(ignore)
+  decide([a, b], 'validated').catch(ignore)
+  unselect([a, b])
+}
 
 /* ---- Décisions ---- */
 // Les erreurs sont affichées par l'écran (review.error) : rien de plus à faire ici.
 const ignore = () => {}
-function judge(item: AnswerItem, status: SubmissionStatus) {
-  if (item.status !== status) decide(item, status, props.mission).catch(ignore)
+
+/** Dernières photos refusées sans raison : la barre en propose une. */
+const refusedIds = ref<string[]>([])
+
+/** Valide, sauf si un double est déjà validé (ou l'est en même temps) : il faut d'abord comparer. */
+function accept(list: AnswerItem[]): boolean {
+  const kept = (i: AnswerItem) => i.status === 'validated' || list.includes(i)
+  for (const item of list) {
+    if (item.status === 'validated') continue
+    const twin = lookalikes(item, items.value).find(kept)
+    if (twin) {
+      compare(item, twin)
+      return false
+    }
+  }
+  refusedIds.value = []
+  decide(list.filter(i => i.status !== 'validated'), 'validated').catch(ignore)
+  return true
 }
 
-/** Case qui vient d'être jugée à la souris : son voile reste masqué jusqu'au prochain survol. */
-const settledId = ref<string | null>(null)
-function judgeInGrid(event: MouseEvent, item: AnswerItem, status: SubmissionStatus) {
-  // detail = 0 : bouton activé au clavier, le voile doit rester visible
-  if (event.detail > 0) settledId.value = item.id
-  judge(item, status)
+/** Refuse tout de suite. Un doublon reçoit sa raison tout seul ; pour le reste, elle est proposée ensuite. */
+function refuse(list: AnswerItem[]) {
+  const duplicate = new Set(list.filter(i => lookalikes(i, items.value).some(t => !list.includes(t))).map(i => i.id))
+  decide(list, 'refused', i => (duplicate.has(i.id) ? 'duplicate' : null)).catch(ignore)
+  refusedIds.value = list.filter(i => !duplicate.has(i.id)).map(i => i.id)
 }
+
+function giveReason(reason: RefusalReason | null) {
+  const list = items.value.filter(i => refusedIds.value.includes(i.id) && i.status === 'refused')
+  refusedIds.value = []
+  if (reason && list.length) decide(list, 'refused', () => reason).catch(ignore)
+}
+
+function destroy(list: AnswerItem[]) {
+  unselect(list)
+  refusedIds.value = refusedIds.value.filter(id => !list.some(i => i.id === id))
+  const what = list.every(i => i.media) ? 'photo' : 'réponse'
+  const label = list.length > 1 ? `${list.length} ${what}s supprimées` : { photo: 'Photo supprimée', video: 'Vidéo supprimée', text: 'Texte supprimé', gps: 'Position supprimée', manual: 'Validation annulée' }[list[0]!.kind]
+  removeItems(list, `${label}, ${current.value?.team.name}`)
+}
+
+/* ---- Par sélection ---- */
+const selectedIds = ref<string[]>([])
+/** Présélection de ce qui reste après une validation : « Refuser » est mis en avant. */
+const isRest = ref(false)
+const selected = computed(() => items.value.filter(i => selectedIds.value.includes(i.id)))
+
+function clearSelection() {
+  selectedIds.value = []
+  isRest.value = false
+}
+function unselect(list: AnswerItem[]) {
+  selectedIds.value = selectedIds.value.filter(id => !list.some(i => i.id === id))
+  if (!selectedIds.value.length) isRest.value = false
+}
+function toggle(item: AnswerItem) {
+  isRest.value = false
+  refusedIds.value = []
+  selectedIds.value = selectedIds.value.includes(item.id)
+    ? selectedIds.value.filter(id => id !== item.id)
+    : [...selectedIds.value, item.id]
+}
+function acceptSelected() {
+  if (!accept(selected.value)) return
+  selectedIds.value = items.value.filter(i => i.status === 'pending').map(i => i.id)
+  isRest.value = selectedIds.value.length > 0
+}
+function refuseSelected() {
+  refuse(selected.value)
+  clearSelection()
+}
+
+watch([teamId, () => props.mode], () => {
+  clearSelection()
+  refusedIds.value = []
+})
+
+const duplicatesLabel = computed(() => (groups.value.length > 1 ? 'Doublons possibles' : 'Doublon possible'))
 
 const count = computed(() => current.value?.submission?.validation_count ?? 0)
 const bonusMax = computed(() => Math.max(props.mission.bonus_max ?? 0, current.value?.submission?.bonus_count ?? 0))
@@ -78,10 +180,10 @@ const formula = computed(() => {
 /* ---- Ajouter à la place de l'équipe ---- */
 const adding = ref(false)
 const addInput = ref<HTMLInputElement | null>(null)
-const accept = computed(() =>
+const fileTypes = computed(() =>
   [props.mission.answer_types.includes('photo') && 'image/*', props.mission.answer_types.includes('video') && 'video/*'].filter(Boolean).join(','))
 const addLabel = computed(() =>
-  accept.value === 'image/*' ? 'Ajouter une photo' : accept.value === 'video/*' ? 'Ajouter une vidéo' : 'Ajouter une photo ou une vidéo')
+  fileTypes.value === 'image/*' ? 'Ajouter une photo' : fileTypes.value === 'video/*' ? 'Ajouter une vidéo' : 'Ajouter une photo ou une vidéo')
 
 async function onAdd(event: Event) {
   const input = event.target as HTMLInputElement
@@ -106,29 +208,29 @@ async function validateAnyway() {
   adding.value = false
 }
 
-function destroy(item: AnswerItem) {
-  const team = current.value?.team.name
-  removeItem(item, item.kind === 'manual' ? `Validation de ${team} annulée` : `${KIND_LABEL[item.kind]} de ${team} supprimé${['photo', 'video', 'gps'].includes(item.kind) ? 'e' : ''}`)
-}
-
 /* ---- Vue agrandie ---- */
 const openId = ref<string | null>(null)
-const pendingItems = computed(() => current.value?.items.filter(i => i.status === 'pending') ?? [])
-function openNextTeam() {
-  if (!nextRow.value) return
-  const first = nextRow.value.items.find(i => i.status === 'pending')!
-  teamId.value = nextRow.value.team.id
-  openId.value = first.id
-}
+const pendingItems = computed(() => items.value.filter(i => i.status === 'pending'))
 
-const STATUS_LABEL = { pending: 'à vérifier', validated: 'validé', refused: 'refusé' }
-const KIND_LABEL = { photo: 'Photo', video: 'Vidéo', text: 'Texte', gps: 'Position', manual: 'Validation sans envoi' }
+/** Une décision passe à la prochaine photo à corriger ; à la dernière, la vue se ferme. */
+function advance(from: AnswerItem) {
+  const at = items.value.indexOf(from)
+  const next = [...items.value.slice(at + 1), ...items.value.slice(0, at)].find(i => i.status === 'pending')
+  openId.value = next?.id ?? null
+}
+function acceptInViewer(item: AnswerItem) {
+  if (item.status === 'validated' || accept([item])) advance(item)
+}
+function refuseInViewer(item: AnswerItem) {
+  if (item.status !== 'refused') refuse([item])
+  advance(item)
+}
 </script>
 
 <template>
   <p v-if="!loaded && !error" class="empty">Chargement…</p>
   <p v-else-if="!teams.length" class="empty">Aucune équipe dans cette partie.</p>
-  <div v-else class="split">
+  <div v-else class="split has-dock">
     <div class="split__main">
       <p v-if="error" class="form-error" role="alert">{{ error }}</p>
       <p v-if="mission.description" class="brief">{{ mission.description }}</p>
@@ -143,7 +245,6 @@ const KIND_LABEL = { photo: 'Photo', video: 'Vidéo', text: 'Texte', gps: 'Posit
           :key="r.team.id"
           type="button"
           class="team"
-          :class="{ 'is-done': !r.pending }"
           :aria-pressed="r.team.id === teamId"
           @click="teamId = r.team.id"
         >
@@ -154,61 +255,28 @@ const KIND_LABEL = { photo: 'Photo', video: 'Vidéo', text: 'Texte', gps: 'Posit
       </div>
 
       <template v-if="current">
-        <div v-if="current.items.length" class="bar">
-          <AppButton v-if="pendingItems.length" variant="dark" @click="openId = pendingItems[0]!.id">
-            <Maximize2 :size="16" aria-hidden="true" /> Corriger en grand
-          </AppButton>
-          <span class="bar__hint">Au survol : refuser à gauche, valider à droite</span>
+        <div v-if="pendingItems.length || groups.length" class="bar bar__narrow">
+          <AdminActionButton v-if="pendingItems.length" variant="dark" :icon="Maximize2" @click="openId = pendingItems[0]!.id">Corriger en grand</AdminActionButton>
+          <AdminActionButton v-if="groups.length" :icon="Copy" :count="groups.length" @click="compareWithTwin(groups[0]![0]!)">{{ duplicatesLabel }}</AdminActionButton>
         </div>
 
         <ul v-if="current.items.length" class="grid">
-          <li v-for="(item, i) in current.items" :key="item.id" class="item" :class="[`item--${item.status}`, { 'is-settled': settledId === item.id, 'item--words': !item.media }]" @mouseleave="settledId = null">
-            <button
-              type="button"
-              class="item__open"
-              :aria-label="`${KIND_LABEL[item.kind]} ${i + 1}, ${STATUS_LABEL[item.status]} : agrandir`"
-              @click="openId = item.id"
-            >
-              <img v-if="item.kind === 'photo' && urls[item.media!.path]" :src="urls[item.media!.path]" alt="" loading="lazy">
-              <template v-else-if="item.kind === 'video' && urls[item.media!.path]">
-                <video :src="`${urls[item.media!.path]}#t=0.1`" muted playsinline preload="metadata" />
-                <Play class="item__play" :size="34" aria-hidden="true" />
-              </template>
-              <span v-else-if="item.kind === 'text'" class="item__text">« {{ item.text_answer }} »</span>
-              <span v-else-if="item.kind === 'gps'" class="item__text">
-                Position
-                <small v-if="item.distance_m != null">à {{ Math.round(item.distance_m) }} m de la cible</small>
-                <small v-else-if="item.accuracy_m">précise à {{ Math.round(item.accuracy_m) }} m</small>
-              </span>
-              <span v-else-if="item.kind === 'manual'" class="item__text"><PackageCheck :size="26" aria-hidden="true" /> Sans envoi</span>
-            </button>
-            <!-- Au survol : la moitié gauche refuse, la moitié droite valide -->
-            <div class="item__actions">
-              <button type="button" class="act act--no" :aria-pressed="item.status === 'refused'" @click="judgeInGrid($event, item, 'refused')">
-                <X :size="30" aria-hidden="true" /> Refuser
-              </button>
-              <button type="button" class="act act--yes" :aria-pressed="item.status === 'validated'" @click="judgeInGrid($event, item, 'validated')">
-                <Check :size="30" aria-hidden="true" /> Valider
-              </button>
-              <!-- Au clavier, la case elle-même s'ouvre déjà en grand -->
-              <button type="button" class="item__zoom" title="Agrandir" aria-hidden="true" tabindex="-1" @click="openId = item.id">
-                <Maximize2 :size="18" aria-hidden="true" />
-              </button>
-              <button
-                type="button"
-                class="item__zoom item__delete"
-                title="Supprimer"
-                :aria-label="`Supprimer ${KIND_LABEL[item.kind].toLowerCase()} ${i + 1}`"
-                @click="destroy(item)"
-              >
-                <Trash2 :size="18" aria-hidden="true" />
-              </button>
-            </div>
-            <span v-if="item.status !== 'pending'" class="item__mark" :class="`item__mark--${item.status}`" aria-hidden="true">
-              <Check v-if="item.status === 'validated'" :size="18" :stroke-width="3" />
-              <X v-else :size="18" :stroke-width="3" />
-            </span>
-          </li>
+          <AdminReviewTile
+            v-for="(item, i) in current.items"
+            :key="item.id"
+            :item="item"
+            :url="item.media ? urls[item.media.path] : undefined"
+            :position="i + 1"
+            :mode="mode"
+            :selected="selectedIds.includes(item.id)"
+            :duplicate="groupNumber.get(item.id)"
+            @open="openId = item.id"
+            @toggle="toggle(item)"
+            @accept="accept([item])"
+            @refuse="refuse([item])"
+            @remove="destroy([item])"
+            @compare="compareWithTwin(item)"
+          />
         </ul>
 
         <div v-if="!current.items.length" class="none">
@@ -217,6 +285,20 @@ const KIND_LABEL = { photo: 'Photo', video: 'Vidéo', text: 'Texte', gps: 'Posit
             <PackageCheck :size="16" aria-hidden="true" /> Valider quand même
           </AppButton>
         </div>
+
+        <AdminReviewDock
+          v-if="!openId && !pair"
+          :key="refusedIds.join()"
+          class="dock-place"
+          :count="selected.length"
+          :rest="isRest"
+          :refused="refusedIds.length"
+          @clear="clearSelection"
+          @remove="destroy(selected)"
+          @refuse="refuseSelected"
+          @accept="acceptSelected"
+          @reason="giveReason"
+        />
       </template>
     </div>
 
@@ -228,11 +310,19 @@ const KIND_LABEL = { photo: 'Photo', video: 'Vidéo', text: 'Texte', gps: 'Posit
           <p class="muted">{{ formula }}<template v-if="mission.max_validations > 1">, maximum {{ mission.max_validations }}</template></p>
         </div>
         <NuxtLink :to="`/admin/parties/${mission.game_id}/validation/${current.team.id}`" class="link">Score et ajustements de l’équipe</NuxtLink>
-        <template v-if="accept">
-          <AppButton variant="outline" block :loading="adding" @click="addInput?.click()">
-            <Plus :size="16" aria-hidden="true" /> {{ addLabel }}<span class="visually-hidden"> à la place de {{ current.team.name }}</span>
-          </AppButton>
-          <input ref="addInput" type="file" :accept="accept" multiple hidden @change="onAdd">
+      </section>
+
+      <section v-if="fileTypes || pendingItems.length || groups.length" class="panel side-card" :class="{ side__wide: !fileTypes }">
+        <h2 class="panel__title">Actions</h2>
+        <AdminActionButton v-if="pendingItems.length" variant="dark" class="side__wide" :icon="Maximize2" @click="openId = pendingItems[0]!.id">
+          Corriger en grand
+        </AdminActionButton>
+        <AdminActionButton v-if="groups.length" class="side__wide" :icon="Copy" :count="groups.length" @click="compareWithTwin(groups[0]![0]!)">{{ duplicatesLabel }}</AdminActionButton>
+        <template v-if="fileTypes">
+          <AdminActionButton :icon="Plus" :loading="adding" @click="addInput?.click()">
+            {{ addLabel }}<span class="visually-hidden"> à la place de {{ current.team.name }}</span>
+          </AdminActionButton>
+          <input ref="addInput" type="file" :accept="fileTypes" multiple hidden @change="onAdd">
         </template>
       </section>
 
@@ -252,7 +342,7 @@ const KIND_LABEL = { photo: 'Photo', video: 'Vidéo', text: 'Texte', gps: 'Posit
         </template>
         <div v-if="current.submission?.bonus_state === 'pending'" class="todo">
           <p>À vérifier : la réponse a été validée automatiquement.</p>
-          <AppButton variant="outline" block @click="changeBonus(0)">Pas de bonus</AppButton>
+          <AdminActionButton :icon="X" @click="changeBonus(0)">Pas de bonus</AdminActionButton>
         </div>
         <p v-else-if="!count" class="muted">Valide d’abord une réponse de l’équipe.</p>
       </section>
@@ -278,16 +368,19 @@ const KIND_LABEL = { photo: 'Photo', video: 'Vidéo', text: 'Texte', gps: 'Posit
       :team-color="current.team.color"
       :items="current.items"
       :urls="urls"
-      :next="nextRow ? { name: nextRow.team.name, count: nextRow.items.filter(i => i.status === 'pending').length } : null"
-      @decide="judge"
-      @remove="destroy"
-      @next-team="openNextTeam"
+      :duplicates="groupNumber"
+      @accept="acceptInViewer"
+      @refuse="refuseInViewer"
+      @remove="destroy([$event])"
+      @compare="compareWithTwin"
+      @reason="refusedIds.length && giveReason(QUICK_REASONS[$event]!.value)"
       @close="openId = null"
     >
-      <!-- La vue agrandie passe devant toute la page : le message doit être dedans -->
+      <AdminReviewDock :key="refusedIds.join()" :count="0" :refused="refusedIds.length" @reason="giveReason" />
       <AdminUndoToasts :removals="removals" @undo="undo" @hold="hold" @release="release" />
     </AdminItemViewer>
     <AdminUndoToasts v-else :removals="removals" @undo="undo" @hold="hold" @release="release" />
+    <AdminDuplicateCompare v-if="pair" :pair="pair" :urls="urls" :number="groupNumber.get(pair[0].id)" @keep="keepOne" @both="keepBoth" @close="pairIds = null" />
   </div>
 </template>
 
@@ -315,244 +408,117 @@ const KIND_LABEL = { photo: 'Photo', video: 'Vidéo', text: 'Texte', gps: 'Posit
   box-shadow: var(--admin-shadow);
 }
 
+/* Même forme que les onglets du menu : une barre grise, l'équipe affichée en blanc */
 .teams {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px;
+  justify-self: start;
+  gap: 2px;
+  max-width: 100%;
+  padding: 4px;
+  border-radius: 14px;
+  background: var(--admin-tabs-bg);
 }
 
 .team {
   display: inline-flex;
   align-items: center;
   gap: 8px;
-  min-height: 46px;
+  min-height: 44px;
   padding: 0 14px;
-  border: 1px solid var(--control-border);
-  border-radius: 12px;
-  background: var(--color-surface);
+  border: none;
+  border-radius: 11px;
+  background: none;
   color: var(--color-text);
-  font-weight: 600;
+  font-weight: 500;
 }
 
-.team.is-done {
-  border-color: transparent;
-  background: var(--admin-tabs-bg);
+.team:hover {
+  background: rgba(255, 255, 255, .35);
 }
 
 .team[aria-pressed='true'] {
-  border-color: var(--color-text);
-  background: var(--color-text);
-  color: #FFFFFF;
+  background: var(--color-surface);
+  box-shadow: 0 1px 3px rgba(40, 36, 30, .22);
+  font-weight: 600;
 }
 
 .team__count {
   min-width: 26px;
   padding: 3px 7px;
-  border-radius: 13px;
+  border-radius: 8px;
   background: var(--admin-todo);
   color: #1C1B19;
   font-size: 0.8125rem;
+  font-weight: 600;
   text-align: center;
 }
 
 .bar {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 12px;
-  min-height: var(--tap-min);
+  display: grid;
+  gap: 8px;
 }
 
-.bar__hint {
-  margin-left: auto;
-  color: var(--color-text-muted);
-  font-size: 0.9375rem;
+/* La colonne de droite passe sous les photos en dessous de 1160 px : les boutons restent alors au-dessus */
+@media (min-width: 1160px) {
+  .bar.bar__narrow {
+    display: none;
+  }
 }
 
+@media (max-width: 1159px) {
+  .side__wide {
+    display: none;
+  }
+}
+
+/* Trois photos par ligne sur un grand écran, deux sur un téléphone */
 .grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(min(100%, 210px), 1fr));
-  gap: 14px;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  gap: 16px;
   margin: 0;
-  padding: 0;
+  padding: 3px;
   list-style: none;
 }
 
-.item {
-  position: relative;
-  aspect-ratio: 4 / 3;
+@media (max-width: 640px) {
+  .grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px;
+  }
 }
 
-.item {
-  border: 4px solid #C9C3B6;
-  background: var(--color-surface);
+/* Fixée en bas de l'écran, centrée sous les photos : entre le menu et la colonne de droite */
+.dock-place {
+  position: fixed;
+  right: 14px;
+  bottom: calc(76px + env(safe-area-inset-bottom, 0px));
+  left: 14px;
+  z-index: 5;
 }
 
-.item--pending {
-  border-color: var(--admin-todo);
+.dock-place.dock {
+  max-width: calc(100vw - 28px);
 }
 
-.item__open {
-  position: absolute;
-  inset: 0;
-  display: grid;
-  place-items: center;
-  padding: 0;
-  overflow: hidden;
-  border: none;
-  background: none;
-  color: var(--color-text);
-  cursor: zoom-in;
+/* Place pour la barre sous la fin de la page. Toujours là : si la page changeait de hauteur quand la
+   barre se ferme, la photo visée bougerait sous la souris. */
+.has-dock {
+  padding-bottom: 92px;
 }
 
-.item__open img,
-.item__open video {
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
+@media (min-width: 900px) {
+  .dock-place {
+    right: 34px;
+    bottom: 16px;
+    left: 320px;
+  }
 }
 
-.item--validated .item__open > *,
-.item--refused .item__open > * {
-  opacity: 0.55;
-}
-
-.item__play {
-  position: absolute;
-  padding: 7px;
-  border-radius: 50%;
-  background: #1C1B19;
-  color: #FFFFFF;
-}
-
-.item__text {
-  display: grid;
-  justify-items: center;
-  gap: 6px;
-  max-height: 100%;
-  padding: 12px;
-  overflow: hidden;
-  font-family: var(--font-heading);
-  font-size: 1.25rem;
-  overflow-wrap: anywhere;
-}
-
-.item__text small {
-  color: var(--color-text-muted);
-  font-family: var(--font-body);
-  font-size: 0.875rem;
-}
-
-.item__mark {
-  position: absolute;
-  top: 8px;
-  right: 8px;
-  display: grid;
-  place-items: center;
-  width: 30px;
-  height: 30px;
-  border-radius: 50%;
-  background: #1C1B19;
-  color: #FFFFFF;
-  box-shadow: 0 0 0 1.5px #FFFFFF;
-  pointer-events: none;
-}
-
-.item__mark--refused {
-  background: var(--status-refused-fg);
-}
-
-.item__actions {
-  position: absolute;
-  inset: 0;
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  opacity: 0;
-  transition: opacity 0.12s;
-}
-
-.item:hover .item__actions,
-.item:has(:focus-visible) .item__actions {
-  opacity: 1;
-}
-
-/* Décision prise : la photo redevient visible, un clic l'ouvre en grand */
-.item.is-settled .item__actions {
-  opacity: 0;
-  pointer-events: none;
-}
-
-.act {
-  display: grid;
-  place-content: center;
-  justify-items: center;
-  gap: 4px;
-  padding: 0;
-  border: none;
-  background: rgba(28, 27, 25, .66);
-  color: #FFFFFF;
-  font-weight: 600;
-}
-
-.act + .act {
-  border-left: 1px solid rgba(255, 255, 255, .35);
-}
-
-/* Texte, position : sans cela, les mots se liraient à travers le voile */
-.item--words .act {
-  background: rgba(28, 27, 25, .95);
-}
-
-.item .act--no:hover,
-.item .act--no:focus-visible {
-  background: rgba(163, 39, 27, .95);
-}
-
-.item .act--yes:hover,
-.item .act--yes:focus-visible {
-  background: rgba(255, 255, 255, .97);
-  color: #1C1B19;
-}
-
-.act:focus-visible {
-  outline: 3px solid var(--color-text);
-  outline-offset: -5px;
-}
-
-.item__zoom {
-  position: absolute;
-  top: 6px;
-  left: 6px;
-  display: grid;
-  place-items: center;
-  width: 38px;
-  height: 38px;
-  border: none;
-  border-radius: var(--radius-md);
-  background: #1C1B19;
-  color: #FFFFFF;
-  cursor: zoom-in;
-}
-
-.item__delete {
-  left: 50px;
-  cursor: pointer;
-}
-
-.item__zoom:hover {
-  background: #FFFFFF;
-  color: #1C1B19;
-}
-
-.item__delete:hover {
-  color: var(--status-refused-fg);
-}
-
-/* Écran tactile : pas de survol, un appui ouvre l'envoi en grand */
-@media (hover: none) {
-  .item__actions,
-  .bar__hint {
-    display: none;
+@media (min-width: 1160px) {
+  .dock-place {
+    right: 412px;
   }
 }
 

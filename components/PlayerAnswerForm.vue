@@ -12,6 +12,8 @@ const props = defineProps<{
   blockedReason: string | null
   /** Photos et vidéos que l'équipe peut encore envoyer. */
   filesLeft: number
+  /** Empreintes des fichiers déjà envoyés par l'équipe : une copie exacte est écartée. */
+  sentHashes: string[]
 }>()
 
 /**
@@ -35,6 +37,8 @@ const galleryAccept = computed(() =>
   [accepts.value.photo && 'image/*', accepts.value.video && 'video/*'].filter(Boolean).join(','),
 )
 
+const submitting = ref(false)
+
 /* ---- Fichiers ---- */
 const files = ref<DraftFile[]>([])
 /** Photo en cours de préparation, ex. { current: 2, total: 5 }. */
@@ -44,19 +48,25 @@ const awaitingFiles = ref(false)
 const nothingReceived = ref(false)
 const fileErrors = ref<string[]>([])
 
+const alreadySent = (name: string) => `« ${name} » : ton équipe a déjà envoyé ce fichier. Choisis-en un autre.`
+
 async function prepareFile(file: File): Promise<DraftFile | string> {
+  const fileHash = await fileFingerprint(file)
+  if (fileHash && props.sentHashes.includes(fileHash)) return alreadySent(file.name)
+  if (fileHash && files.value.some(f => f.fileHash === fileHash)) return `« ${file.name} » : tu as déjà choisi ce fichier.`
+
   const isVideo = file.type.startsWith('video/')
   const imageMime = photoMime(file)
 
   if (imageMime && accepts.value.photo) {
     try {
-      const { blob, width, height } = await withTimeout(
-        compressImage(file, { maxSize: MEDIA_LIMITS.photoMaxSize, quality: MEDIA_LIMITS.photoQuality }),
+      const { blob, width, height, visualHash } = await withTimeout(
+        compressImage(file, { maxSize: MEDIA_LIMITS.photoMaxSize, quality: MEDIA_LIMITS.photoQuality, fingerprint: true }),
         MEDIA_LIMITS.photoTimeoutMs,
       )
       return {
         id: randomId(), kind: 'photo', blob, mime: blob.type || 'image/jpeg', name: file.name,
-        previewUrl: URL.createObjectURL(blob), width, height, duration: null,
+        previewUrl: URL.createObjectURL(blob), width, height, duration: null, fileHash, visualHash,
       }
     }
     catch {
@@ -69,7 +79,7 @@ async function prepareFile(file: File): Promise<DraftFile | string> {
       }
       return {
         id: randomId(), kind: 'photo', blob: file, mime: imageMime, name: file.name,
-        previewUrl: URL.createObjectURL(file), width: null, height: null, duration: null,
+        previewUrl: URL.createObjectURL(file), width: null, height: null, duration: null, fileHash, visualHash: null,
       }
     }
   }
@@ -84,7 +94,7 @@ async function prepareFile(file: File): Promise<DraftFile | string> {
     }
     return {
       id: randomId(), kind: 'video', blob: file, mime: file.type || 'video/mp4', name: file.name,
-      previewUrl: URL.createObjectURL(file), width: meta.width, height: meta.height, duration: meta.duration,
+      previewUrl: URL.createObjectURL(file), width: meta.width, height: meta.height, duration: meta.duration, fileHash, visualHash: null,
     }
   }
 
@@ -115,6 +125,15 @@ async function onFilesPicked(picked: File[]) {
 
 /** Fichiers en trop (trop choisis, ou places prises entre-temps) : tous restent affichés, l'envoi est bloqué. */
 const excess = computed(() => (submitting.value || preparing.value ? 0 : Math.max(0, files.value.length - props.filesLeft)))
+
+// Envoyé entre-temps par un coéquipier, ou parti juste avant une coupure de réseau
+watch(() => [props.sentHashes, submitting.value] as const, ([hashes, busy]) => {
+  if (busy) return
+  for (const file of files.value.filter(f => f.fileHash && hashes.includes(f.fileHash))) {
+    removeFile(file.id)
+    fileErrors.value.push(alreadySent(file.name))
+  }
+})
 
 const pickerProps = computed(() => ({
   disabled: submitting.value || !!preparing.value || files.value.length >= props.filesLeft,
@@ -192,7 +211,6 @@ onBeforeUnmount(stopLocating)
 
 /* ---- Commentaire et envoi ---- */
 const comment = ref('')
-const submitting = ref(false)
 const submitError = ref<string | null>(null)
 
 const hasAnswer = computed(() => files.value.length > 0 || !!text.value.trim() || !!position.value)

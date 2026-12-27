@@ -1,22 +1,18 @@
 <script setup lang="ts">
-import { ChevronDown, ListOrdered, Plus } from '@lucide/vue'
+import { ArrowLeft, ChevronDown, ListOrdered, Plus, Settings } from '@lucide/vue'
 
 /** Menu latéral d'une partie : onglets, puis missions groupées par session (ordinateur). */
 const props = defineProps<{ gameId: string }>()
 
 const route = useRoute()
-const { state, groups, answersToReview } = useAdminGame()
+const { state, groups, numbers, answersToReview } = useAdminGame()
 
 const base = computed(() => `/admin/parties/${props.gameId}`)
+const onDashboard = computed(() => route.path.includes('/validation/') || route.path.replace(/\/$/, '') === base.value)
 const tabs = computed(() => [
-  { label: 'Partie', to: base.value, active: route.path.includes('/validation/') || route.path.replace(/\/$/, '') === base.value },
   { label: 'Équipes', to: `${base.value}/equipes`, active: route.path.includes('/equipes') },
-  { label: 'Thème', to: `${base.value}/theme`, active: route.path.includes('/theme') },
-  { label: 'Réglages', to: `${base.value}/reglages`, active: route.path.includes('/reglages') },
+  { label: 'Réglages', icon: Settings, to: `${base.value}/reglages`, active: route.path.includes('/reglages') || route.path.includes('/theme') },
 ])
-
-/** Numéro de chaque mission, dans l'ordre du menu. */
-const numbers = computed(() => new Map(groups.value.flatMap(g => g.missions).map((m, i) => [m.id, i + 1])))
 
 /** L'onglet Correction reste ouvert quand on change de mission. */
 const tab = computed(() => (route.query.onglet === 'correction' ? { onglet: 'correction' } : {}))
@@ -31,21 +27,28 @@ function countLabel(count: number) {
 
 <template>
   <nav class="menu" aria-label="Partie">
-    <div class="menu__top">
-      <AdminBrand />
-      <NuxtLink to="/admin" class="menu__all">Mes parties</NuxtLink>
-    </div>
-
     <div class="menu__tabs">
+      <AdminBrand
+        :to="base"
+        class="menu__brand"
+        :class="{ 'is-active': onDashboard }"
+        title="Tableau de bord"
+        aria-label="Balise, tableau de bord de la partie"
+        :aria-current="onDashboard ? 'page' : undefined"
+      />
       <NuxtLink
         v-for="t in tabs"
         :key="t.to"
         :to="t.to"
         class="menu__tab"
+        :title="t.icon ? t.label : undefined"
         :class="{ 'is-active': t.active }"
         :aria-current="t.active ? 'page' : undefined"
       >
-        {{ t.label }}
+        <template v-if="t.icon">
+          <component :is="t.icon" :size="19" aria-hidden="true" /><span class="visually-hidden">{{ t.label }}</span>
+        </template>
+        <template v-else>{{ t.label }}</template>
       </NuxtLink>
     </div>
 
@@ -92,6 +95,8 @@ function countLabel(count: number) {
     <AppButton class="menu__add" :to="`${base}/missions/nouvelle`" variant="outline" block>
       <Plus :size="18" aria-hidden="true" /> Ajouter une mission
     </AppButton>
+
+    <NuxtLink to="/admin" class="menu__all"><ArrowLeft :size="16" aria-hidden="true" /> Mes parties</NuxtLink>
   </nav>
 </template>
 
@@ -99,47 +104,88 @@ function countLabel(count: number) {
 .menu {
   display: flex;
   flex-direction: column;
+  min-height: 100%;
   padding: 24px 14px 28px 24px;
   font-size: 0.9375rem;
 }
 
-.menu__top {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-}
-
-.menu__all {
-  display: inline-flex;
-  align-items: center;
-  min-height: var(--tap-min);
-  color: var(--color-text-muted);
-  font-size: 0.875rem;
-}
-
 .menu__tabs {
   display: flex;
+  align-items: center;
   gap: 2px;
-  margin-top: 12px;
   padding: 4px;
   border-radius: 12px;
   background: var(--admin-tabs-bg);
 }
 
+.menu__tabs .menu__brand {
+  flex: none;
+  gap: 7px;
+  min-height: 38px;
+  padding: 0 12px 0 9px;
+  border-radius: 9px;
+  font-size: 1.25rem;
+  transition: background 0.15s;
+}
+
+.menu__brand:hover {
+  background: rgba(255, 255, 255, .45);
+}
+
+.menu__tabs .menu__brand.is-active {
+  background: var(--color-surface);
+  box-shadow: 0 1px 3px rgba(40, 36, 30, .22);
+}
+
+.menu__brand :deep(.brand__dot) {
+  width: 11px;
+  height: 11px;
+}
+
 .menu__tab {
+  position: relative;
+  display: grid;
   flex: 1 1 auto;
-  padding: 9px 4px;
+  place-items: center;
+  min-height: 38px;
+  padding: 0 8px;
   border-radius: 9px;
   color: var(--color-text-muted);
   font-size: 0.875rem;
   font-weight: 500;
-  text-align: center;
   text-decoration: none;
+  transition: background 0.15s, color 0.15s;
+}
+
+.menu__tab:hover {
+  background: rgba(255, 255, 255, .45);
+  color: var(--color-text);
 }
 
 .menu__tab.is-active {
   background: var(--color-surface);
   box-shadow: 0 1px 3px rgba(40, 36, 30, .22);
+  color: var(--color-text);
+}
+
+/* Tout en bas du menu, ou à la suite d'une longue liste */
+.menu__all {
+  display: inline-flex;
+  align-items: center;
+  align-self: start;
+  gap: 8px;
+  min-height: var(--tap-min);
+  margin: auto 0 -12px -10px;
+  padding: 0 10px;
+  border-radius: 9px;
+  color: var(--color-text-muted);
+  font-weight: 500;
+  text-decoration: none;
+  transition: background 0.15s, color 0.15s;
+}
+
+.menu__all:hover {
+  background: rgba(255, 255, 255, .45);
   color: var(--color-text);
 }
 

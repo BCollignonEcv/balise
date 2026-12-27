@@ -40,6 +40,7 @@ useHead(() => ({ title: mission.value ? `${mission.value.title} · Jeu de piste`
 const backUrl = computed(() => `/j/${game.value?.code}/missions`)
 
 const acceptsFiles = computed(() => !!mission.value?.answer_types.some(t => t === 'photo' || t === 'video'))
+const sentHashes = computed(() => items.value.flatMap(i => i.media?.file_hash ?? []))
 const filesLeft = computed(() => (progress.value ? Math.max(0, progress.value.fileLimit - progress.value.filesUsed) : 0))
 
 /** Pourquoi on ne peut pas (encore / plus) répondre, ou null si l'envoi est possible. */
@@ -239,6 +240,7 @@ const earned = computed(() => {
             :team-id="me.team_id"
             :blocked-reason="closedReason"
             :files-left="filesLeft"
+            :sent-hashes="sentHashes"
             @submitted="onSubmitted"
           />
         </template>
@@ -250,7 +252,7 @@ const earned = computed(() => {
           <span v-if="earned" class="history__points">{{ earned }}</span>
         </div>
         <p v-if="answer?.bonus_state === 'pending'" class="answer__again">Bonus en cours de vérification par l’organisateur.</p>
-        <PlayerSentItems :items="items" :removable="!gameOver && !notStarted && sessionState !== 'closed'" :remove="remove" />
+        <PlayerSentItems :items="items" :removable="!gameOver && !notStarted && sessionState !== 'closed'" :can-send="!closedReason" :remove="remove" />
       </section>
     </template>
   </main>

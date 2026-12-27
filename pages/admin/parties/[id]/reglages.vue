@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Archive, ArchiveRestore, Check, Copy, RotateCcw } from '@lucide/vue'
+import { Archive, ArchiveRestore, Check, Copy, RotateCcw, Save } from '@lucide/vue'
 import type { Game, GameFormValues } from '~/types/database'
 
 // key : recharge la page quand on passe d'une partie à une autre (ex. après duplication)
@@ -146,7 +146,8 @@ onMounted(async () => {
 
 <template>
   <div class="page">
-    <AdminTopBar title="Réglages" :subtitle="game?.name" />
+    <AdminTopBar title="Réglages" />
+    <AdminSettingsTabs />
 
     <p v-if="loading" class="empty">Chargement…</p>
     <p v-else-if="loadError || !game" class="form-error" role="alert">{{ loadError }}</p>
@@ -171,9 +172,9 @@ onMounted(async () => {
       <aside class="split__side" aria-label="Actions">
       <section class="panel save">
         <h2 class="panel__title">Enregistrement</h2>
-        <AppButton type="submit" form="game-form" variant="dark" block :loading="saving">
+        <AdminActionButton type="submit" form="game-form" variant="dark" :icon="Save" :loading="saving">
           {{ saving ? 'Enregistrement…' : 'Enregistrer la partie' }}
-        </AppButton>
+        </AdminActionButton>
         <p v-if="savedAt" class="saved"><Check :size="16" aria-hidden="true" /> Modifications enregistrées</p>
         <p v-if="saveError" class="form-error">{{ saveError }}</p>
       </section>
@@ -181,21 +182,16 @@ onMounted(async () => {
         <h2 class="panel__title">Actions sensibles</h2>
         <p class="field__hint">La duplication copie les missions, les sessions et le thème, sans les équipes ni les participants.</p>
         <div class="actions">
-          <AppButton variant="outline" :disabled="busy" @click="duplicate">
-            <Copy :size="16" aria-hidden="true" /> Dupliquer
-          </AppButton>
-          <AppButton variant="outline" :disabled="busy" @click="toggleArchive">
-            <component :is="game.archived_at ? ArchiveRestore : Archive" :size="16" aria-hidden="true" />
+          <AdminActionButton :icon="Copy" :disabled="busy" @click="duplicate">Dupliquer</AdminActionButton>
+          <AdminActionButton :icon="game.archived_at ? ArchiveRestore : Archive" :disabled="busy" @click="toggleArchive">
             {{ game.archived_at ? 'Désarchiver' : 'Archiver' }}
-          </AppButton>
+          </AdminActionButton>
         </div>
         <div class="reset">
           <p class="field__hint">
             Pour une répétition : efface toutes les réponses et les ajustements de points, et remet le chrono des sessions à zéro, en gardant missions, équipes et participants.
           </p>
-          <AppButton variant="danger" :disabled="busy" @click="resetResponses">
-            <RotateCcw :size="16" aria-hidden="true" /> Réinitialiser les réponses
-          </AppButton>
+          <AdminActionButton variant="danger" :icon="RotateCcw" :disabled="busy" @click="resetResponses">Réinitialiser les réponses</AdminActionButton>
         </div>
         <p v-if="actionError" class="form-error" role="alert">{{ actionError }}</p>
         <p v-if="actionNotice" class="saved" role="status"><Check :size="16" aria-hidden="true" /> {{ actionNotice }}</p>
@@ -210,7 +206,7 @@ onMounted(async () => {
 .page {
   display: flex;
   flex-direction: column;
-  gap: 18px;
+  gap: var(--space-4);
   padding: 0 var(--space-4) var(--space-4);
 }
 
@@ -268,9 +264,8 @@ onMounted(async () => {
 }
 
 .actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-2);
+  display: grid;
+  gap: 12px;
 }
 
 .reset {

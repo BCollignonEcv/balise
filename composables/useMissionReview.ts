@@ -1,7 +1,8 @@
 import type { RealtimeChannel } from '@supabase/supabase-js'
-import type { AnswerItem, Mission, SubmissionStatus, Team, TeamSubmission } from '~/types/database'
+import type { AnswerItem, RefusalReason, SubmissionStatus, Team, TeamSubmission } from '~/types/database'
 
 const REVIEW_ERRORS: Record<string, string> = {
+  duplicate_file: 'Ce fichier est déjà dans la réponse de l’équipe.',
   invalid_bonus: 'Nombre de bonus invalide.',
   item_not_found: 'Cet envoi n’existe plus : l’équipe vient peut-être de le retirer.',
   submission_not_found: 'Cette réponse n’existe plus.',
@@ -16,10 +17,12 @@ function reviewError(error: unknown): Error {
 /** Temps laissé pour annuler une suppression. */
 export const UNDO_DELAY_MS = 5000
 
-/** Suppression demandée, pas encore faite : l'envoi est masqué et peut revenir. */
+/** Suppression demandée, pas encore faite : les envois sont masqués et peuvent revenir. */
 export interface PendingRemoval {
-  id: string
+  id: number
+  itemIds: string[]
   label: string
+  /** Souris ou focus sur le message : le délai est suspendu. */
   held: boolean
 }
 
@@ -86,7 +89,8 @@ export function useMissionReview(gameId: string, missionId: string, maxValidatio
   const removals = ref<PendingRemoval[]>([])
   /** Masqués jusqu'à ce que la base confirme (ou refuse) leur suppression. */
   const hidden = ref(new Set<string>())
-  const timers = new Map<string, ReturnType<typeof setTimeout>>()
+  const timers = new Map<number, ReturnType<typeof setTimeout>>()
+  let lastRemoval = 0
 
   /** Réponses affichées : comme si les suppressions en attente étaient déjà faites. */
   const submissions = computed<TeamSubmission[]>(() => {
@@ -100,7 +104,13 @@ export function useMissionReview(gameId: string, missionId: string, maxValidatio
     })
   })
 
-  function release(id: string) {
+  function hold(id: number) {
+    const removal = removals.value.find(r => r.id === id)
+    if (removal) removal.held = true
+    clearTimeout(timers.get(id))
+  }
+
+  function release(id: number) {
     const removal = removals.value.find(r => r.id === id)
     if (!removal) return
     removal.held = false
@@ -108,63 +118,66 @@ export function useMissionReview(gameId: string, missionId: string, maxValidatio
     timers.set(id, setTimeout(() => commit(id), UNDO_DELAY_MS))
   }
 
-  /** Suspend le délai (souris ou focus sur le message). */
-  function hold(id: string) {
-    const removal = removals.value.find(r => r.id === id)
-    if (removal) removal.held = true
-    clearTimeout(timers.get(id))
+  /** Masque les envois tout de suite ; ils ne sont vraiment supprimés qu'à la fin du délai. */
+  function removeItems(items: AnswerItem[], label: string) {
+    if (!items.length) return
+    const itemIds = items.map(i => i.id)
+    hidden.value = new Set([...hidden.value, ...itemIds])
+    const id = ++lastRemoval
+    removals.value.push({ id, itemIds, label, held: false })
+    release(id)
   }
 
-  function forget(id: string) {
+  /** Retire le message et rend ses envois. */
+  function forget(id: number): string[] {
     clearTimeout(timers.get(id))
     timers.delete(id)
+    const itemIds = removals.value.find(r => r.id === id)?.itemIds ?? []
     removals.value = removals.value.filter(r => r.id !== id)
+    return itemIds
   }
 
-  /** Masque l'envoi tout de suite ; il n'est vraiment supprimé qu'à la fin du délai. */
-  function removeItem(item: AnswerItem, label: string) {
-    if (hidden.value.has(item.id)) return
-    hidden.value = new Set(hidden.value).add(item.id)
-    removals.value.push({ id: item.id, label, held: false })
-    release(item.id)
+  function show(itemIds: string[]) {
+    hidden.value = new Set([...hidden.value].filter(id => !itemIds.includes(id)))
   }
 
-  function show(id: string) {
-    const next = new Set(hidden.value)
-    next.delete(id)
-    hidden.value = next
+  function undo(id: number) {
+    show(forget(id))
   }
 
-  function undo(id: string) {
-    forget(id)
-    show(id)
-  }
-
-  async function commit(id: string) {
-    forget(id)
+  async function commit(id: number) {
+    const itemIds = forget(id)
+    const done = new Set<string>()
     try {
-      await run(async () => {
-        const res = await supabase.rpc('remove_answer_item', { p_item_id: id })
-        if (!res.error && res.data) await supabase.storage.from(SUBMISSIONS_BUCKET).remove([res.data as string])
+      await run(() => each(itemIds, async (itemId) => {
+        const res = await supabase.rpc('remove_answer_item', { p_item_id: itemId })
+        if (res.error) return res
+        done.add(itemId)
+        if (res.data) await supabase.storage.from(SUBMISSIONS_BUCKET).remove([res.data as string])
         return res
-      })
-      for (const s of stored.value) s.items = s.items.filter(i => i.id !== id)
-      stored.value = stored.value.filter(s => s.items.length)
+      }))
     }
-    catch { /* l'envoi réapparaît, avec le message d'erreur */ }
+    catch { /* ce qui n'a pas pu être supprimé réapparaît, avec le message d'erreur */ }
     finally {
-      show(id)
+      for (const s of stored.value) s.items = s.items.filter(i => !done.has(i.id))
+      stored.value = stored.value.filter(s => s.items.length)
+      show(itemIds)
     }
   }
 
   const byTeam = computed(() => new Map(submissions.value.map(s => [s.team_id, s])))
+
+  /** Une action à la fois : deux décisions sur la même photo gardent leur ordre. */
+  let queue: Promise<unknown> = Promise.resolve()
 
   async function run(action: () => PromiseLike<{ error: unknown }>) {
     running++
     changes++
     actionError.value = null
     try {
-      const { error: err } = await action()
+      const result = queue.then(action)
+      queue = result.catch(() => {})
+      const { error: err } = await result
       if (err) throw reviewError(err)
     }
     catch (e) {
@@ -178,12 +191,36 @@ export function useMissionReview(gameId: string, missionId: string, maxValidatio
     }
   }
 
+  /** Enregistre plusieurs envois à la fois, six par six. */
+  async function each<T>(list: T[], call: (one: T) => PromiseLike<{ error: unknown }>) {
+    let error: unknown = null
+    for (let i = 0; i < list.length; i += 6) {
+      const results = await Promise.all(list.slice(i, i + 6).map(call))
+      error ??= results.find(r => r.error)?.error ?? null
+    }
+    return { error }
+  }
+
+  function recount(ids: Set<string>) {
+    for (const s of stored.value) if (ids.has(s.id)) s.validation_count = countValidations(s.items, maxValidations())
+  }
+
   /** Affiché tout de suite, pour enchaîner les photos sans attendre le réseau. */
-  function decide(item: AnswerItem, status: SubmissionStatus, mission: Mission) {
-    const submission = stored.value.find(s => s.id === item.submission_id)
-    item.status = status
-    if (submission) submission.validation_count = countValidations(submission.items, mission.max_validations)
-    return run(() => supabase.rpc('review_item', { p_item_id: item.id, p_status: status, p_comment: item.admin_comment }))
+  function decide(items: AnswerItem[], status: SubmissionStatus, reasonOf: (item: AnswerItem) => RefusalReason | null = () => null) {
+    for (const item of items) {
+      item.refusal_reason = status === 'refused' ? reasonOf(item) : null
+      item.status = status
+    }
+    recount(new Set(items.map(i => i.submission_id)))
+    // Relevé maintenant : la photo peut encore changer avant que son tour arrive.
+    const calls = items.map(item => ({ p_item_id: item.id, p_status: status, p_comment: item.admin_comment, p_reason: item.refusal_reason }))
+    return run(() => each(calls, call => supabase.rpc('review_item', call)))
+  }
+
+  /** « Ce n'est pas un doublon » : ces photos ne seront plus rapprochées. */
+  function markDistinct(item: AnswerItem, others: AnswerItem[]) {
+    item.not_duplicate_of = [...new Set([...(item.not_duplicate_of ?? []), ...others.map(o => o.id)])]
+    return run(() => supabase.from('answer_items').update({ not_duplicate_of: item.not_duplicate_of }).eq('id', item.id))
   }
 
   function setBonus(submissionId: string, count: number) {
@@ -202,11 +239,11 @@ export function useMissionReview(gameId: string, missionId: string, maxValidatio
     await run(async () => {
       const mime = photoMime(file)
       let blob: Blob = file
-      let size: { width: number | null; height: number | null } = { width: null, height: null }
+      let details: { width: number | null; height: number | null; visual_hash: string | null } = { width: null, height: null, visual_hash: null }
       if (mime) {
-        const photo = await compressImage(file, { maxSize: MEDIA_LIMITS.photoMaxSize, quality: MEDIA_LIMITS.photoQuality })
+        const photo = await compressImage(file, { maxSize: MEDIA_LIMITS.photoMaxSize, quality: MEDIA_LIMITS.photoQuality, fingerprint: true })
         blob = photo.blob
-        size = { width: photo.width, height: photo.height }
+        details = { width: photo.width, height: photo.height, visual_hash: photo.visualHash }
       }
       else if (file.size > MEDIA_LIMITS.maxVideoBytes) {
         throw new Error(`Vidéo trop lourde (${formatBytes(file.size)}, maximum ${formatBytes(MEDIA_LIMITS.maxVideoBytes)}).`)
@@ -218,7 +255,7 @@ export function useMissionReview(gameId: string, missionId: string, maxValidatio
       const res = await supabase.rpc('add_item_for_team', {
         p_mission_id: missionId,
         p_team_id: teamId,
-        p_media: { path, kind: mime ? 'photo' : 'video', mime: type, size_bytes: blob.size, ...size },
+        p_media: { path, kind: mime ? 'photo' : 'video', mime: type, size_bytes: blob.size, file_hash: await fileFingerprint(file), ...details },
       })
       if (res.error) await supabase.storage.from(SUBMISSIONS_BUCKET).remove([path])
       return res
@@ -226,5 +263,5 @@ export function useMissionReview(gameId: string, missionId: string, maxValidatio
     await load()
   }
 
-  return { teams, submissions, byTeam, loaded, error, decide, setBonus, validateWithoutAnswer, addFile, removals, removeItem, undo, hold, release }
+  return { teams, submissions, byTeam, loaded, error, decide, markDistinct, setBonus, validateWithoutAnswer, addFile, removals, removeItems, undo, hold, release }
 }

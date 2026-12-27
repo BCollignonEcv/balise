@@ -7,13 +7,15 @@ const props = defineProps<{
   items: AnswerItem[]
   /** Un élément pas encore corrigé peut être retiré. */
   removable: boolean
+  /** L'équipe peut encore envoyer une photo : sans intérêt de le proposer une fois la partie finie. */
+  canSend: boolean
   remove: (item: AnswerItem) => Promise<void>
 }>()
 
 const files = computed(() => props.items.filter(i => i.media))
 const others = computed(() => props.items.filter(i => !i.media))
 /** Messages liés à une photo : affichés sous la grille, où ils ont la place. */
-const notes = computed(() => files.value.filter(i => i.team_comment || i.admin_comment))
+const notes = computed(() => files.value.filter(i => i.team_comment || i.admin_comment || refusalExplanation(i)))
 
 const { urls, failed } = useSignedUrls(() => files.value.map(i => i.media!.path), 'player')
 
@@ -90,6 +92,9 @@ async function askRemove(item: AnswerItem) {
 
     <ul v-if="notes.length" class="notes">
       <li v-for="i in notes" :key="i.id">
+        <p v-if="refusalExplanation(i)">
+          <strong>{{ name(i) }} refusée :</strong> {{ refusalExplanation(i) }}.<template v-if="canSend"> Tu peux en envoyer une nouvelle.</template>
+        </p>
         <p v-if="i.admin_comment"><strong>{{ name(i) }}, organisateur :</strong> « {{ i.admin_comment }} »</p>
         <p v-if="i.team_comment" class="muted">{{ name(i) }}, équipe : « {{ i.team_comment }} »</p>
       </li>
@@ -105,6 +110,7 @@ async function askRemove(item: AnswerItem) {
           <p v-else class="line__answer"><PackageCheck :size="16" aria-hidden="true" /> Validée par l’organisateur</p>
           <p class="muted">{{ formatTime(i.created_at) }}<template v-if="i.participant">, {{ i.participant.name }}</template></p>
           <p v-if="i.team_comment" class="muted">Équipe : « {{ i.team_comment }} »</p>
+          <p v-if="refusalExplanation(i)">Refusée : {{ refusalExplanation(i) }}.</p>
           <p v-if="i.admin_comment"><strong>Organisateur :</strong> « {{ i.admin_comment }} »</p>
         </div>
         <StatusBadge :status="i.status" :label="statusLabel(i)" />

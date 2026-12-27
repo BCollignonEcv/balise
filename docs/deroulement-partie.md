@@ -49,7 +49,7 @@ Selon la mission, ta réponse est vérifiée automatiquement ou par l’organisa
 - **Position imprécise** : si le GPS du téléphone est trop approximatif, la réponse reste en attente et l’organisateur tranche.
 - **Bonus** : il est toujours vérifié par l’organisateur, après la validation de la mission.
 
-Toute l’équipe complète la même réponse : chacun peut y ajouter ses photos. « Envoyé par l’équipe », en bas de la mission, montre chaque photo avec son statut. Tant qu’une photo n’est pas corrigée, tu peux la retirer. Une photo refusée libère une place pour en envoyer une autre. L’onglet **Équipe** détaille le score mission par mission, y compris les éventuels ajustements de l’organisateur.
+Toute l’équipe complète la même réponse : chacun peut y ajouter ses photos. « Envoyé par l’équipe », en bas de la mission, montre chaque photo avec son statut. Tant qu’une photo n’est pas corrigée, tu peux la retirer. Une photo refusée libère une place pour en envoyer une autre. Si l’organisateur a donné une raison (doublon, hors sujet, illisible, sans joueur), elle s’affiche sous les photos. Un refus apparaît une dizaine de secondes après la décision. Un même fichier ne peut pas être envoyé deux fois pour une mission, même après un refus. L’onglet **Équipe** détaille le score mission par mission, y compris les éventuels ajustements de l’organisateur.
 
 ## Fil rouge, sessions et missions clés
 

@@ -4,6 +4,8 @@ import type { RouteLocationRaw } from 'vue-router'
 
 defineProps<{
   title: string
+  /** Affiché devant le titre, plus discret. */
+  number?: number
   subtitle?: string
   /** phone : lien utile seulement sur téléphone, le menu latéral le remplace ailleurs. */
   back?: { to: RouteLocationRaw; label: string; phone?: boolean }
@@ -34,7 +36,7 @@ async function logout() {
     </div>
     <div class="topbar__title-row">
       <div>
-        <h1 class="topbar__title">{{ title }}</h1>
+        <h1 class="topbar__title"><span v-if="number" class="topbar__number">{{ number }}.</span> {{ title }}</h1>
         <p v-if="subtitle" class="topbar__subtitle">{{ subtitle }}</p>
       </div>
       <slot name="aside" />
@@ -89,6 +91,10 @@ async function logout() {
 
 .topbar__title {
   font-size: clamp(1.75rem, 5vw, 2.125rem);
+}
+
+.topbar__number {
+  color: var(--color-text-muted);
 }
 
 .topbar__subtitle {

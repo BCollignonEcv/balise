@@ -1,10 +1,9 @@
 <script setup lang="ts">
-import { Undo2 } from '@lucide/vue'
 import type { PendingRemoval } from '~/composables/useMissionReview'
 
-/** Suppressions encore annulables. Le délai est suspendu tant que la souris ou le focus est dessus. */
+/** Suppressions qui viennent d'être demandées, annulables pendant quelques secondes. */
 defineProps<{ removals: PendingRemoval[] }>()
-const emit = defineEmits<{ undo: [id: string]; hold: [id: string]; release: [id: string] }>()
+const emit = defineEmits<{ undo: [id: number]; hold: [id: number]; release: [id: number] }>()
 </script>
 
 <template>
@@ -19,10 +18,8 @@ const emit = defineEmits<{ undo: [id: string]; hold: [id: string]; release: [id:
       @focusin="emit('hold', r.id)"
       @focusout="emit('release', r.id)"
     >
-      <span>{{ r.label }}</span>
-      <button type="button" class="toast__undo" @click="emit('undo', r.id)">
-        <Undo2 :size="18" aria-hidden="true" /> Annuler
-      </button>
+      <span class="toast__text">{{ r.label }}</span>
+      <button type="button" class="toast__undo" @click="emit('undo', r.id)">Annuler</button>
       <span class="toast__time" aria-hidden="true" :style="{ animationDuration: `${UNDO_DELAY_MS}ms` }" />
     </div>
   </div>
@@ -31,71 +28,94 @@ const emit = defineEmits<{ undo: [id: string]; hold: [id: string]; release: [id:
 <style scoped>
 .toasts {
   position: fixed;
-  right: 16px;
-  bottom: 24px;
-  left: 16px;
-  z-index: 70;
+  top: 16px;
+  left: 50%;
+  z-index: 30;
   display: grid;
   justify-items: center;
   gap: 8px;
+  width: max-content;
+  max-width: calc(100vw - 28px);
   pointer-events: none;
+  transform: translateX(-50%);
 }
 
 .toast {
   position: relative;
   display: flex;
   align-items: center;
-  gap: 18px;
+  gap: 16px;
   max-width: 100%;
-  padding: 8px 8px 8px 18px;
+  padding: 7px 7px 7px 20px;
   overflow: hidden;
-  border: 1px solid #77736A;
-  border-radius: var(--radius-lg);
+  border-radius: 18px;
   background: #1C1B19;
-  box-shadow: 0 12px 34px rgba(0, 0, 0, .35);
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, .18), 0 18px 40px -12px rgba(28, 27, 25, .6);
   color: #FFFFFF;
-  font-family: var(--font-body);
+  font-weight: 600;
   pointer-events: auto;
+  animation: toast-in 0.25s cubic-bezier(.2, .8, .2, 1);
+}
+
+@keyframes toast-in {
+  from {
+    opacity: 0;
+    transform: translateY(-16px);
+  }
 }
 
 .toast__undo {
-  display: inline-flex;
   flex: none;
-  align-items: center;
-  gap: 8px;
-  min-height: var(--tap-min);
-  padding: 0 16px;
+  height: 44px;
+  padding: 0 18px;
   border: none;
-  border-radius: var(--radius-md);
+  border-radius: 13px;
   background: #FFFFFF;
   color: #1C1B19;
-  font-weight: 700;
+  font-weight: 600;
 }
 
+.toast__undo:hover {
+  background: #EFECE6;
+}
+
+.toast__undo:focus-visible {
+  outline: 3px solid var(--admin-todo);
+  outline-offset: -5px;
+}
+
+/* Temps restant : repart à zéro quand la souris quitte le message */
 .toast__time {
   position: absolute;
   bottom: 0;
   left: 0;
   width: 100%;
   height: 3px;
-  background: #FFFFFF;
+  background: var(--admin-todo);
   transform-origin: left;
-  animation: remaining linear forwards;
+  animation: toast-time linear forwards;
 }
 
-/* Le délai repart de zéro quand la souris s'en va */
 .is-held .toast__time {
   animation: none;
 }
 
-@keyframes remaining {
-  to { transform: scaleX(0); }
+@keyframes toast-time {
+  to {
+    transform: scaleX(0);
+  }
 }
 
-/* Au-dessus de la barre de navigation du téléphone */
-@media (max-width: 899px) {
+/* Téléphone : sous l'en-tête, pour laisser les boutons du haut accessibles */
+@media (max-width: 640px) {
   .toasts {
-    bottom: calc(76px + env(safe-area-inset-bottom, 0px));
+    top: 74px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .toast {
+    animation: none;
   }
 }
 </style>

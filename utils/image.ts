@@ -4,12 +4,15 @@ export interface CompressOptions {
   /** Qualité JPEG/WebP entre 0 et 1. */
   quality?: number
   type?: 'image/jpeg' | 'image/webp'
+  /** Calcule aussi l'empreinte visuelle, pour repérer les photos ressemblantes. */
+  fingerprint?: boolean
 }
 
 export interface CompressedImage {
   blob: Blob
   width: number
   height: number
+  visualHash: string | null
 }
 
 interface DecodedImage {
@@ -54,10 +57,10 @@ async function decode(file: Blob): Promise<DecodedImage> {
  * Redimensionne et recompresse une image dans le navigateur.
  * Les GIF et SVG sont renvoyés tels quels (animation / vectoriel).
  */
-export async function compressImage(file: File, options: CompressOptions = {}): Promise<CompressedImage | { blob: File; width: null; height: null }> {
+export async function compressImage(file: File, options: CompressOptions = {}): Promise<CompressedImage | { blob: File; width: null; height: null; visualHash: null }> {
   const { maxSize = 1600, quality = 0.82, type = 'image/jpeg' } = options
   if (file.type === 'image/gif' || file.type === 'image/svg+xml') {
-    return { blob: file, width: null, height: null }
+    return { blob: file, width: null, height: null, visualHash: null }
   }
 
   const image = await decode(file)
@@ -74,7 +77,7 @@ export async function compressImage(file: File, options: CompressOptions = {}): 
 
     const blob = await new Promise<Blob | null>(resolve => canvas.toBlob(resolve, type, quality))
     if (!blob) throw new Error('Compression d’image impossible sur cet appareil.')
-    return { blob, width, height }
+    return { blob, width, height, visualHash: options.fingerprint ? visualFingerprint(canvas) : null }
   }
   finally {
     image.release()
