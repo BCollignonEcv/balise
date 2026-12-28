@@ -14,10 +14,18 @@ const props = defineProps<{
   duplicates: Map<string, number>
   /** Fois où un envoi peut compter (0 : une seule). */
   maxTimes: (item: AnswerItem) => number
+  /** Bonus déjà donnés à l'équipe sur la mission, et maximum. */
+  bonusCount: number
+  bonusMax: number
+  /** L'équipe a déjà une réponse validée : le bonus s'applique tout de suite. */
+  hasValidated: boolean
 }>()
 
 const emit = defineEmits<{
-  accept: [item: AnswerItem, times?: number]
+  accept: [item: AnswerItem, times?: number, bonus?: number]
+  bonus: [count: number]
+  /** Plus de validations que la mission n'en permet. */
+  limit: []
   /** Envoi déjà validé : change le nombre de fois qu'il compte. */
   times: [item: AnswerItem, times: number]
   refuse: [item: AnswerItem]
@@ -42,13 +50,24 @@ const limit = computed(() => (item.value ? props.maxTimes(item.value) : 0))
 const times = computed(() => (item.value?.status === 'validated' ? item.value.weight : Math.min(chosen.value, Math.max(1, limit.value))))
 function changeTimes(delta: number) {
   const next = times.value + delta
-  if (!item.value || next < 1 || next > limit.value) return
+  if (!item.value || next < 1) return
+  if (next > limit.value) return emit('limit')
   if (item.value.status === 'validated') emit('times', item.value, next)
   else chosen.value = next
 }
 function accept() {
-  if (item.value) emit('accept', item.value, limit.value > 1 ? times.value : undefined)
+  if (item.value) emit('accept', item.value, limit.value > 1 ? times.value : undefined, props.hasValidated ? undefined : wantedBonus.value || undefined)
 }
+
+/* ---- Bonus de l'équipe : donné tout de suite, ou avec la première validation ---- */
+const wantedBonus = ref(0)
+const bonus = computed(() => (props.hasValidated ? props.bonusCount : wantedBonus.value))
+function changeBonus(count: number) {
+  if (count < 0 || count > props.bonusMax) return
+  if (props.hasValidated) emit('bonus', count)
+  else wantedBonus.value = count
+}
+watch(() => props.hasValidated, () => (wantedBonus.value = 0))
 
 const target = computed(() => {
   const s = props.mission.secret
@@ -87,6 +106,7 @@ function onKey(event: KeyboardEvent) {
   if (key === 'v') accept()
   else if (key === '+' || key === '=') changeTimes(1)
   else if (key === '-') changeTimes(-1)
+  else if (key === 'b' && props.mission.bonus_label) changeBonus(bonus.value < props.bonusMax ? bonus.value + 1 : 0)
   else if (key === 'r') emit('refuse', item.value)
   // Position de la touche : sur un clavier français, les chiffres demandent la touche Maj
   else if (/^(Digit|Numpad)[1-3]$/.test(event.code)) emit('reason', +event.code.slice(-1) - 1)
@@ -136,12 +156,21 @@ const preload = computed(() => {
           <span>Compte pour</span>
           <button type="button" class="times__btn" title="Touche −" aria-label="Une fois de moins" :disabled="times <= 1" @click="changeTimes(-1)"><Minus :size="19" aria-hidden="true" /></button>
           <strong role="status">{{ times }}</strong>
-          <button type="button" class="times__btn" title="Touche +" aria-label="Une fois de plus" :disabled="times >= limit" @click="changeTimes(1)"><Plus :size="19" aria-hidden="true" /></button>
+          <button type="button" class="times__btn" title="Touche +" aria-label="Une fois de plus" @click="changeTimes(1)"><Plus :size="19" aria-hidden="true" /></button>
         </div>
         <button type="button" class="big big--no" :class="{ 'is-set': item.status === 'refused' }" :aria-pressed="item.status === 'refused'" :title="duplicates.has(item.id) ? 'Refuser, c’est un doublon (touche R)' : 'Touche R'" @click="emit('refuse', item)">
           <span>{{ item.status === 'refused' ? refusalLabel(item) : 'Refuser' }}</span>
           <span class="big__icon"><X :size="21" :stroke-width="2.6" aria-hidden="true" /></span>
         </button>
+        <div v-if="mission.bonus_label" class="times" role="group" :aria-label="`Bonus : ${mission.bonus_label}`" :title="mission.bonus_label">
+          <span>Bonus <strong class="times__points">+{{ mission.bonus_points }}</strong></span>
+          <button v-if="bonusMax === 1" type="button" class="times__btn times__btn--check" :class="{ 'is-on': bonus > 0 }" role="switch" :aria-checked="bonus > 0" title="Touche B" aria-label="Donner le bonus" @click="changeBonus(bonus ? 0 : 1)"><Check v-if="bonus" :size="21" :stroke-width="2.6" aria-hidden="true" /></button>
+          <template v-else>
+            <button type="button" class="times__btn" aria-label="Un bonus de moins" :disabled="!bonus" @click="changeBonus(bonus - 1)"><Minus :size="19" aria-hidden="true" /></button>
+            <strong role="status">{{ bonus }}</strong>
+            <button type="button" class="times__btn" title="Touche B" aria-label="Un bonus de plus" :disabled="bonus >= bonusMax" @click="changeBonus(bonus + 1)"><Plus :size="19" aria-hidden="true" /></button>
+          </template>
+        </div>
         <button type="button" class="small viewer__prev" :disabled="items.length < 2" title="Flèche gauche" aria-label="Précédente" @click="go(-1)"><ChevronLeft :size="21" aria-hidden="true" /></button>
         <button type="button" class="small viewer__next" :disabled="items.length < 2" title="Flèche droite" aria-label="Suivante" @click="go(1)"><ChevronRight :size="21" aria-hidden="true" /></button>
         <button type="button" class="small small--danger viewer__delete" aria-label="Supprimer cet envoi" title="Supprimer" @click="emit('remove', item)"><Trash2 :size="19" aria-hidden="true" /></button>
@@ -154,6 +183,7 @@ const preload = computed(() => {
           <Copy :size="17" aria-hidden="true" /> Doublon {{ duplicates.get(item.id) }}, comparer
         </button>
         <div class="viewer__notes">
+          <p v-if="mission.bonus_label">Bonus : {{ mission.bonus_label }}</p>
           <p v-if="item.participant">Envoyé par {{ item.participant.name }} à {{ formatTime(item.created_at) }}</p>
           <p v-if="item.kind === 'text' && mission.secret?.expected_answer">Réponse attendue : « {{ mission.secret.expected_answer }} »</p>
           <p v-if="item.team_comment">Équipe : « {{ item.team_comment }} »</p>
@@ -340,6 +370,22 @@ const preload = computed(() => {
   border-radius: 13px;
   background: #4B473F;
   color: #FFFFFF;
+}
+
+.times .times__points {
+  min-width: 0;
+  color: #FFFFFF;
+  font-size: 1rem;
+}
+
+.times__btn--check {
+  border: 2px solid #A29D92;
+  background: none;
+}
+
+.times__btn--check.is-on {
+  border-color: #177A42;
+  background: #177A42;
 }
 
 .times__btn:disabled {
@@ -531,29 +577,26 @@ const preload = computed(() => {
     gap: 8px;
   }
 
-  .times {
-    grid-row: 1;
-    height: 54px;
-  }
 
   .big {
     grid-column: auto;
-    grid-row: 3;
+    order: 3;
     height: 58px;
     padding: 0 7px 0 16px;
     border-radius: 18px;
   }
 
-  .big--no {
-    grid-column: 1 / span 3;
+  .big--no,
+  .big--yes {
+    grid-column: span 3;
   }
 
   .big--yes {
-    grid-column: 4 / span 3;
+    order: 4;
   }
 
   .small {
-    grid-row: 2;
+    order: 2;
     grid-column: span 2;
     height: 44px;
   }

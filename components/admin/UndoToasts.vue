@@ -1,13 +1,15 @@
 <script setup lang="ts">
+import { CircleAlert } from '@lucide/vue'
 import type { PendingRemoval } from '~/composables/useMissionReview'
 
-/** Suppressions qui viennent d'être demandées, annulables pendant quelques secondes. */
-defineProps<{ removals: PendingRemoval[] }>()
+/** Messages en haut de l'écran : suppressions annulables pendant quelques secondes, et avertissement. */
+defineProps<{ removals: PendingRemoval[]; notice?: { id: number; text: string } | null }>()
 const emit = defineEmits<{ undo: [id: number]; hold: [id: number]; release: [id: number] }>()
 </script>
 
 <template>
   <div class="toasts" role="status">
+    <p v-if="notice" :key="notice.id" class="toast toast--notice"><CircleAlert :size="20" aria-hidden="true" /> {{ notice.text }}</p>
     <div
       v-for="r in removals"
       :key="r.id"
@@ -62,6 +64,16 @@ const emit = defineEmits<{ undo: [id: number]; hold: [id: number]; release: [id:
     opacity: 0;
     transform: translateY(-16px);
   }
+}
+
+.toast--notice {
+  gap: 10px;
+  padding: 15px 20px 15px 16px;
+}
+
+.toast--notice :deep(svg) {
+  flex: none;
+  color: var(--admin-todo);
 }
 
 .toast__undo {

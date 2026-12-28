@@ -67,7 +67,7 @@ function compareWithTwin(item: AnswerItem) {
 function keepOne(item: AnswerItem) {
   const other = pair.value?.find(i => i !== item)
   pairIds.value = null
-  if (!other) return
+  if (!other || !hasRoom(item.weight, [item, other])) return
   decide([item], 'validated').catch(ignore)
   decide([other], 'refused', () => 'duplicate').catch(ignore)
   unselect([item, other])
@@ -76,6 +76,7 @@ function keepBoth() {
   if (!pair.value) return
   const [a, b] = pair.value
   pairIds.value = null
+  if (!hasRoom(a.weight + b.weight, [a, b])) return
   markDistinct(a, [b]).catch(ignore)
   decide([a, b], 'validated').catch(ignore)
   unselect([a, b])
@@ -84,6 +85,60 @@ function keepBoth() {
 /* ---- Décisions ---- */
 // Les erreurs sont affichées par l'écran (review.error) : rien de plus à faire ici.
 const ignore = () => {}
+
+/* ---- Maximum de validations d'une mission répétable ---- */
+// Mission simple : plusieurs photos peuvent être bonnes, les points sont donnés une seule fois.
+const maximum = computed(() => (props.mission.max_validations > 1 ? props.mission.max_validations : Infinity))
+const used = (without: AnswerItem[] = []) =>
+  items.value.reduce((sum, i) => sum + (i.status === 'validated' && !without.includes(i) ? i.weight : 0), 0)
+
+const notice = ref<{ id: number; text: string } | null>(null)
+let noticeTimer: ReturnType<typeof setTimeout> | undefined
+function notify(text: string) {
+  notice.value = { id: Date.now(), text }
+  clearTimeout(noticeTimer)
+  noticeTimer = setTimeout(() => (notice.value = null), 6000)
+}
+onBeforeUnmount(() => clearTimeout(noticeTimer))
+
+/* Le bouton qui vient d'être utilisé tremble légèrement quand l'action est refusée */
+let pressed: Element | null = null
+function onPress(event: Event) {
+  if (event instanceof KeyboardEvent) {
+    // Raccourcis de la vue en grand : le bouton équivalent
+    if (event.key === '+' || event.key === '=') pressed = document.querySelector('.viewer [title="Touche +"]')
+    else if (event.key.toLowerCase() === 'v') pressed = document.querySelector('.viewer .big--yes')
+  }
+  else pressed = (event.target as Element).closest?.('button') ?? null
+}
+onMounted(() => {
+  window.addEventListener('click', onPress, true)
+  window.addEventListener('keydown', onPress, true)
+})
+onBeforeUnmount(() => {
+  window.removeEventListener('click', onPress, true)
+  window.removeEventListener('keydown', onPress, true)
+})
+function shake() {
+  if (!pressed?.isConnected || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return
+  pressed.animate({ transform: [0, -3, 3, -2, 2, 0].map(x => `translateX(${x}px)`) }, { duration: 300, easing: 'ease-out' })
+}
+/** Action refusée : le message, et le bouton qui tremble. */
+function deny(text: string) {
+  notify(text)
+  shake()
+}
+
+const fullText = () => `Maximum atteint pour ${current.value?.team.name} : ${maximum.value} validations sur ${maximum.value}.`
+/** Reste-t-il de quoi valider ? Sinon, on le dit et rien ne change. */
+function hasRoom(added: number, without: AnswerItem[] = []): boolean {
+  const left = maximum.value - used(without)
+  if (added <= left) return true
+  deny(left > 0
+    ? `Il reste ${left} validation${left > 1 ? 's' : ''} sur ${maximum.value} pour ${current.value?.team.name}, pas ${added}.`
+    : fullText())
+  return false
+}
 
 /** Dernières photos refusées sans raison : la barre en propose une. */
 const refusedIds = ref<string[]>([])
@@ -99,20 +154,23 @@ function accept(list: AnswerItem[], times?: number): boolean {
       return false
     }
   }
+  const added = list.filter(i => i.status !== 'validated')
+  if (!hasRoom(added.reduce((sum, i) => sum + (times ?? i.weight), 0))) return false
   refusedIds.value = []
-  decide(list.filter(i => i.status !== 'validated'), 'validated', undefined, times).catch(ignore)
+  decide(added, 'validated', undefined, times).catch(ignore)
   return true
 }
 
 /** Fois où cet envoi peut compter au plus, vu les autres validations de l'équipe. 0 : il compte au plus une fois. */
 function maxTimes(item: AnswerItem) {
-  if (props.mission.max_validations < 2 || !item.weight) return 0
-  const others = items.value.reduce((sum, i) => sum + (i !== item && i.status === 'validated' ? i.weight : 0), 0)
-  return Math.max(1, props.mission.max_validations - others)
+  if (maximum.value === Infinity || !item.weight) return 0
+  return Math.max(1, maximum.value - used([item]))
 }
 /** Fait compter un envoi déjà validé plusieurs fois. */
 function setTimes(item: AnswerItem, times: number) {
-  if (item.status === 'validated' && times >= 1 && times <= maxTimes(item)) decide([item], 'validated', undefined, times).catch(ignore)
+  if (item.status !== 'validated' || times < 1 || !maxTimes(item)) return
+  if (times > maxTimes(item)) return deny(fullText())
+  decide([item], 'validated', undefined, times).catch(ignore)
 }
 
 /** Refuse tout de suite. Un doublon reçoit sa raison tout seul ; pour le reste, elle est proposée ensuite. */
@@ -201,6 +259,7 @@ async function onAdd(event: Event) {
   const files = [...(input.files ?? [])]
   const team = teamId.value
   if (!files.length || !team) return
+  if (!hasRoom(files.length)) return (input.value = '')
   adding.value = true
   try {
     for (const file of files) await addFile(team, file)
@@ -240,8 +299,13 @@ function advance(from: AnswerItem) {
   const next = [...items.value.slice(at + 1), ...items.value.slice(0, at)].find(i => i.status === 'pending')
   openId.value = next?.id ?? null
 }
-function acceptInViewer(item: AnswerItem, times?: number) {
-  if (item.status === 'validated' || accept([item], times)) advance(item)
+function acceptInViewer(item: AnswerItem, times?: number, bonus?: number) {
+  const submission = current.value?.submission
+  if (item.status !== 'validated') {
+    if (!accept([item], times)) return
+    if (bonus && submission) setBonus(submission.id, bonus).catch(ignore)
+  }
+  advance(item)
 }
 function refuseInViewer(item: AnswerItem) {
   if (item.status !== 'refused') refuse([item])
@@ -391,6 +455,11 @@ function refuseInViewer(item: AnswerItem) {
       :urls="urls"
       :duplicates="groupNumber"
       :max-times="maxTimes"
+      @limit="deny(fullText())"
+      :bonus-count="bonusCount"
+      :bonus-max="bonusMax"
+      :has-validated="count > 0"
+      @bonus="changeBonus"
       @times="setTimes"
       @accept="acceptInViewer"
       @refuse="refuseInViewer"
@@ -400,9 +469,9 @@ function refuseInViewer(item: AnswerItem) {
       @close="openId = null"
     >
       <AdminReviewDock :key="refusedIds.join()" :count="0" :refused="refusedIds.length" @reason="giveReason" />
-      <AdminUndoToasts :removals="removals" @undo="undo" @hold="hold" @release="release" />
+      <AdminUndoToasts :removals="removals" :notice="notice" @undo="undo" @hold="hold" @release="release" />
     </AdminItemViewer>
-    <AdminUndoToasts v-else :removals="removals" @undo="undo" @hold="hold" @release="release" />
+    <AdminUndoToasts v-else :removals="removals" :notice="notice" @undo="undo" @hold="hold" @release="release" />
     <AdminDuplicateCompare v-if="pair" :pair="pair" :urls="urls" :number="groupNumber.get(pair[0].id)" @keep="keepOne" @both="keepBoth" @close="pairIds = null" />
   </div>
 </template>

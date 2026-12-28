@@ -79,10 +79,10 @@ function onClick() {
       <Maximize2 :size="18" aria-hidden="true" />
     </button>
     <!-- Mission répétable : une même photo peut valoir plusieurs validations -->
-    <div v-if="mode === 'single' && maxTimes > 1 && item.status === 'validated'" class="tile__times" role="group" :aria-label="`${name} compte ${item.weight} fois`">
+    <div v-if="mode === 'single' && maxTimes > 0 && item.status === 'validated'" class="tile__times" role="group" :aria-label="`${name} compte ${item.weight} fois`">
       <button type="button" title="Compter une fois de moins" aria-label="Compter une fois de moins" :disabled="item.weight <= 1" @click="emit('times', item.weight - 1)"><Minus :size="17" aria-hidden="true" /></button>
       <span role="status">×{{ item.weight }}</span>
-      <button type="button" title="Compter une fois de plus" aria-label="Compter une fois de plus" :disabled="item.weight >= maxTimes" @click="emit('times', item.weight + 1)"><Plus :size="17" aria-hidden="true" /></button>
+      <button type="button" title="Compter une fois de plus" aria-label="Compter une fois de plus" @click="emit('times', item.weight + 1)"><Plus :size="17" aria-hidden="true" /></button>
     </div>
     <AdminReviewDecision
       class="tile__decision"
