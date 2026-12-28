@@ -35,6 +35,7 @@ const refuseLabel = computed(() => {
     </template>
     <span v-if="item.status !== 'pending'" class="choice choice--yes choice--state" :class="`is-${item.status}`">
       <span class="choice__word">{{ item.status === 'validated' ? 'Validée' : refusalLabel(item) }}</span>
+      <span v-if="item.status === 'validated' && item.weight > 1" class="choice__times">×{{ item.weight }}</span>
       <span class="choice__icon">
         <Check v-if="item.status === 'validated'" :size="19" :stroke-width="2.75" aria-hidden="true" />
         <X v-else :size="19" :stroke-width="2.75" aria-hidden="true" />
@@ -89,6 +90,10 @@ button.choice:hover :deep(svg) {
   color: #FFFFFF;
 }
 
+.choice__times {
+  margin: 0 2px 0 -6px;
+}
+
 .choice__icon {
   display: grid;
   flex: none;
@@ -136,6 +141,10 @@ button.choice--yes:hover .choice__icon {
 
 /* Petite vignette : le carré coloré seul, le mot reste lu par les lecteurs d'écran */
 @container vignette (max-width: 200px) {
+  .choice__times {
+    margin: 0 8px 0 6px;
+  }
+
   .choice--yes {
     height: 44px;
     padding: 0 5px;

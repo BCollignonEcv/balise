@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Check, ChevronLeft, ChevronRight, Copy, PackageCheck, Trash2, X } from '@lucide/vue'
+import { Check, ChevronLeft, ChevronRight, Copy, Minus, PackageCheck, Plus, Trash2, X } from '@lucide/vue'
 import type { AnswerItem } from '~/types/database'
 import type { MissionWithSecret } from '~/composables/useAdminReview'
 
@@ -12,10 +12,14 @@ const props = defineProps<{
   urls: Record<string, string>
   /** Numéro de doublon des photos signalées. */
   duplicates: Map<string, number>
+  /** Fois où un envoi peut compter (0 : une seule). */
+  maxTimes: (item: AnswerItem) => number
 }>()
 
 const emit = defineEmits<{
-  accept: [item: AnswerItem]
+  accept: [item: AnswerItem, times?: number]
+  /** Envoi déjà validé : change le nombre de fois qu'il compte. */
+  times: [item: AnswerItem, times: number]
   refuse: [item: AnswerItem]
   remove: [item: AnswerItem]
   compare: [item: AnswerItem]
@@ -30,6 +34,21 @@ const index = computed(() => props.items.findIndex(i => i.id === currentId.value
 const item = computed(() => props.items[index.value] ?? null)
 const url = computed(() => (item.value?.media ? props.urls[item.value.media.path] : undefined))
 const left = computed(() => props.items.filter(i => i.status === 'pending').length)
+
+/* ---- Compter plusieurs fois : choisi avant de valider, ou changé après ---- */
+const chosen = ref(1)
+watch(currentId, () => (chosen.value = 1))
+const limit = computed(() => (item.value ? props.maxTimes(item.value) : 0))
+const times = computed(() => (item.value?.status === 'validated' ? item.value.weight : Math.min(chosen.value, Math.max(1, limit.value))))
+function changeTimes(delta: number) {
+  const next = times.value + delta
+  if (!item.value || next < 1 || next > limit.value) return
+  if (item.value.status === 'validated') emit('times', item.value, next)
+  else chosen.value = next
+}
+function accept() {
+  if (item.value) emit('accept', item.value, limit.value > 1 ? times.value : undefined)
+}
 
 const target = computed(() => {
   const s = props.mission.secret
@@ -65,7 +84,9 @@ function go(delta: number) {
 function onKey(event: KeyboardEvent) {
   if (event.ctrlKey || event.metaKey || event.altKey || !item.value) return
   const key = event.key.toLowerCase()
-  if (key === 'v') emit('accept', item.value)
+  if (key === 'v') accept()
+  else if (key === '+' || key === '=') changeTimes(1)
+  else if (key === '-') changeTimes(-1)
   else if (key === 'r') emit('refuse', item.value)
   // Position de la touche : sur un clavier français, les chiffres demandent la touche Maj
   else if (/^(Digit|Numpad)[1-3]$/.test(event.code)) emit('reason', +event.code.slice(-1) - 1)
@@ -107,10 +128,16 @@ const preload = computed(() => {
       </header>
 
       <div v-if="item" class="viewer__actions">
-        <button type="button" class="big big--yes" :class="{ 'is-set': item.status === 'validated' }" :aria-pressed="item.status === 'validated'" title="Touche V" @click="emit('accept', item)">
-          <span>{{ item.status === 'validated' ? 'Validée' : 'Valider' }}</span>
+        <button type="button" class="big big--yes" :class="{ 'is-set': item.status === 'validated' }" :aria-pressed="item.status === 'validated'" title="Touche V" @click="accept">
+          <span>{{ item.status === 'validated' ? 'Validée' : 'Valider' }}<template v-if="times > 1"> ×{{ times }}</template></span>
           <span class="big__icon"><Check :size="21" :stroke-width="2.6" aria-hidden="true" /></span>
         </button>
+        <div v-if="mission.max_validations > 1" class="times" role="group" aria-label="Nombre de fois que la photo compte">
+          <span>Compte pour</span>
+          <button type="button" class="times__btn" title="Touche −" aria-label="Une fois de moins" :disabled="times <= 1" @click="changeTimes(-1)"><Minus :size="19" aria-hidden="true" /></button>
+          <strong role="status">{{ times }}</strong>
+          <button type="button" class="times__btn" title="Touche +" aria-label="Une fois de plus" :disabled="times >= limit" @click="changeTimes(1)"><Plus :size="19" aria-hidden="true" /></button>
+        </div>
         <button type="button" class="big big--no" :class="{ 'is-set': item.status === 'refused' }" :aria-pressed="item.status === 'refused'" :title="duplicates.has(item.id) ? 'Refuser, c’est un doublon (touche R)' : 'Touche R'" @click="emit('refuse', item)">
           <span>{{ item.status === 'refused' ? refusalLabel(item) : 'Refuser' }}</span>
           <span class="big__icon"><X :size="21" :stroke-width="2.6" aria-hidden="true" /></span>
@@ -282,6 +309,43 @@ const preload = computed(() => {
   transition: background 0.2s, color 0.2s;
 }
 
+.times {
+  display: flex;
+  grid-column: 1 / -1;
+  align-items: center;
+  height: 54px;
+  padding: 0 5px 0 22px;
+  border-radius: 18px;
+  background: #35322D;
+}
+
+.times > span {
+  flex: 1;
+  color: #D3CFC6;
+}
+
+.times strong {
+  min-width: 34px;
+  font-size: 1.125rem;
+  text-align: center;
+}
+
+.times__btn {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: none;
+  border-radius: 13px;
+  background: #4B473F;
+  color: #FFFFFF;
+}
+
+.times__btn:disabled {
+  opacity: 0.35;
+}
+
 .big--yes {
   background: #FBFAF8;
   color: #1C1B19;
@@ -413,6 +477,7 @@ const preload = computed(() => {
 .square:focus-visible,
 .big:focus-visible,
 .small:focus-visible,
+.times__btn:focus-visible,
 .viewer__tag:focus-visible {
   outline: 3px solid var(--admin-todo);
   outline-offset: 2px;
@@ -466,9 +531,14 @@ const preload = computed(() => {
     gap: 8px;
   }
 
+  .times {
+    grid-row: 1;
+    height: 54px;
+  }
+
   .big {
     grid-column: auto;
-    grid-row: 2;
+    grid-row: 3;
     height: 58px;
     padding: 0 7px 0 16px;
     border-radius: 18px;
@@ -483,7 +553,7 @@ const preload = computed(() => {
   }
 
   .small {
-    grid-row: 1;
+    grid-row: 2;
     grid-column: span 2;
     height: 44px;
   }

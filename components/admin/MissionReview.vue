@@ -89,7 +89,7 @@ const ignore = () => {}
 const refusedIds = ref<string[]>([])
 
 /** Valide, sauf si un double est déjà validé (ou l'est en même temps) : il faut d'abord comparer. */
-function accept(list: AnswerItem[]): boolean {
+function accept(list: AnswerItem[], times?: number): boolean {
   const kept = (i: AnswerItem) => i.status === 'validated' || list.includes(i)
   for (const item of list) {
     if (item.status === 'validated') continue
@@ -100,8 +100,19 @@ function accept(list: AnswerItem[]): boolean {
     }
   }
   refusedIds.value = []
-  decide(list.filter(i => i.status !== 'validated'), 'validated').catch(ignore)
+  decide(list.filter(i => i.status !== 'validated'), 'validated', undefined, times).catch(ignore)
   return true
+}
+
+/** Fois où cet envoi peut compter au plus, vu les autres validations de l'équipe. 0 : il compte au plus une fois. */
+function maxTimes(item: AnswerItem) {
+  if (props.mission.max_validations < 2 || !item.weight) return 0
+  const others = items.value.reduce((sum, i) => sum + (i !== item && i.status === 'validated' ? i.weight : 0), 0)
+  return Math.max(1, props.mission.max_validations - others)
+}
+/** Fait compter un envoi déjà validé plusieurs fois. */
+function setTimes(item: AnswerItem, times: number) {
+  if (item.status === 'validated' && times >= 1 && times <= maxTimes(item)) decide([item], 'validated', undefined, times).catch(ignore)
 }
 
 /** Refuse tout de suite. Un doublon reçoit sa raison tout seul ; pour le reste, elle est proposée ensuite. */
@@ -229,8 +240,8 @@ function advance(from: AnswerItem) {
   const next = [...items.value.slice(at + 1), ...items.value.slice(0, at)].find(i => i.status === 'pending')
   openId.value = next?.id ?? null
 }
-function acceptInViewer(item: AnswerItem) {
-  if (item.status === 'validated' || accept([item])) advance(item)
+function acceptInViewer(item: AnswerItem, times?: number) {
+  if (item.status === 'validated' || accept([item], times)) advance(item)
 }
 function refuseInViewer(item: AnswerItem) {
   if (item.status !== 'refused') refuse([item])
@@ -281,6 +292,8 @@ function refuseInViewer(item: AnswerItem) {
             :mode="mode"
             :selected="selectedIds.includes(item.id)"
             :duplicate="groupNumber.get(item.id)"
+            :max-times="maxTimes(item)"
+            @times="setTimes(item, $event)"
             @open="openId = item.id"
             @toggle="toggle(item)"
             @accept="accept([item])"
@@ -377,6 +390,8 @@ function refuseInViewer(item: AnswerItem) {
       :items="current.items"
       :urls="urls"
       :duplicates="groupNumber"
+      :max-times="maxTimes"
+      @times="setTimes"
       @accept="acceptInViewer"
       @refuse="refuseInViewer"
       @remove="destroy([$event])"

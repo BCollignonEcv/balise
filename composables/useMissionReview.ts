@@ -3,6 +3,7 @@ import type { AnswerItem, RefusalReason, SubmissionStatus, Team, TeamSubmission 
 
 const REVIEW_ERRORS: Record<string, string> = {
   duplicate_file: 'Ce fichier est déjà dans la réponse de l’équipe.',
+  invalid_weight: 'Cette photo ne peut pas compter autant de fois : la mission a un maximum.',
   invalid_bonus: 'Nombre de bonus invalide.',
   item_not_found: 'Cet envoi n’existe plus : l’équipe vient peut-être de le retirer.',
   submission_not_found: 'Cette réponse n’existe plus.',
@@ -206,14 +207,16 @@ export function useMissionReview(gameId: string, missionId: string, maxValidatio
   }
 
   /** Affiché tout de suite, pour enchaîner les photos sans attendre le réseau. */
-  function decide(items: AnswerItem[], status: SubmissionStatus, reasonOf: (item: AnswerItem) => RefusalReason | null = () => null) {
+  function decide(items: AnswerItem[], status: SubmissionStatus, reasonOf: (item: AnswerItem) => RefusalReason | null = () => null, times?: number) {
     for (const item of items) {
       item.refusal_reason = status === 'refused' ? reasonOf(item) : null
       item.status = status
+      // Refusé, un envoi ne garde pas le nombre de fois qu'il comptait
+      item.weight = status === 'validated' ? times ?? item.weight : Math.min(item.weight, 1)
     }
     recount(new Set(items.map(i => i.submission_id)))
     // Relevé maintenant : la photo peut encore changer avant que son tour arrive.
-    const calls = items.map(item => ({ p_item_id: item.id, p_status: status, p_comment: item.admin_comment, p_reason: item.refusal_reason }))
+    const calls = items.map(item => ({ p_item_id: item.id, p_status: status, p_comment: item.admin_comment, p_reason: item.refusal_reason, p_weight: times ?? null }))
     return run(() => each(calls, call => supabase.rpc('review_item', call)))
   }
 

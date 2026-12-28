@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Check, Copy, Maximize2, PackageCheck, Play, Trash2 } from '@lucide/vue'
+import { Check, Copy, Maximize2, Minus, PackageCheck, Play, Plus, Trash2 } from '@lucide/vue'
 import type { AnswerItem } from '~/types/database'
 
 /** Un envoi dans la grille de correction. */
@@ -14,6 +14,8 @@ const props = defineProps<{
   expected?: string | null
   /** Numéro du doublon possible. */
   duplicate?: number
+  /** Fois où l'envoi peut compter (0 : une seule, rien à régler). */
+  maxTimes: number
 }>()
 
 const emit = defineEmits<{
@@ -23,6 +25,7 @@ const emit = defineEmits<{
   refuse: []
   remove: []
   compare: []
+  times: [times: number]
 }>()
 
 const KIND = { photo: 'photo', video: 'vidéo', text: 'texte', gps: 'position', manual: 'validation sans envoi' }
@@ -75,6 +78,12 @@ function onClick() {
     <button v-else type="button" class="tile__bin tile__zoom" title="Agrandir" :aria-label="`Agrandir ${name}`" @click="emit('open')">
       <Maximize2 :size="18" aria-hidden="true" />
     </button>
+    <!-- Mission répétable : une même photo peut valoir plusieurs validations -->
+    <div v-if="mode === 'single' && maxTimes > 1 && item.status === 'validated'" class="tile__times" role="group" :aria-label="`${name} compte ${item.weight} fois`">
+      <button type="button" title="Compter une fois de moins" aria-label="Compter une fois de moins" :disabled="item.weight <= 1" @click="emit('times', item.weight - 1)"><Minus :size="17" aria-hidden="true" /></button>
+      <span role="status">×{{ item.weight }}</span>
+      <button type="button" title="Compter une fois de plus" aria-label="Compter une fois de plus" :disabled="item.weight >= maxTimes" @click="emit('times', item.weight + 1)"><Plus :size="17" aria-hidden="true" /></button>
+    </div>
     <AdminReviewDecision
       class="tile__decision"
       :item="item"
@@ -243,6 +252,46 @@ function onClick() {
   color: #A3271B;
 }
 
+.tile__times {
+  position: absolute;
+  right: 12px;
+  bottom: 68px;
+  display: flex;
+  align-items: center;
+  border-radius: 14px;
+  background: #FBFAF8;
+  box-shadow: 0 6px 16px -6px rgba(0, 0, 0, .6);
+  color: #1C1B19;
+  font-weight: 700;
+}
+
+.tile__times span {
+  min-width: 34px;
+  text-align: center;
+}
+
+.tile__times button {
+  display: grid;
+  place-items: center;
+  width: 42px;
+  height: 42px;
+  padding: 0;
+  border: none;
+  border-radius: 14px;
+  background: none;
+  color: inherit;
+  transition: background 0.15s, color 0.15s;
+}
+
+.tile__times button:hover:not(:disabled) {
+  background: #1C1B19;
+  color: #FFFFFF;
+}
+
+.tile__times button:disabled {
+  opacity: 0.3;
+}
+
 .tile__bin svg {
   transition: scale 0.25s cubic-bezier(.2, .8, .2, 1);
 }
@@ -272,6 +321,7 @@ function onClick() {
 
 /* Les boutons glissent depuis la droite, au survol ou au clavier ; l'état, lui, reste visible */
 .tile__bin,
+.tile__times,
 .tile__decision :deep(button) {
   translate: 240px 0;
   pointer-events: none;
@@ -284,15 +334,18 @@ function onClick() {
 }
 
 .tile:hover .tile__bin,
+.tile:hover .tile__times,
 .tile:hover .tile__decision :deep(button),
 .tile:has(:focus-visible) .tile__bin,
+.tile:has(:focus-visible) .tile__times,
 .tile:has(:focus-visible) .tile__decision :deep(button) {
   translate: 0 0;
   pointer-events: auto;
 }
 
 .tile__tag:focus-visible,
-.tile__bin:focus-visible {
+.tile__bin:focus-visible,
+.tile__times button:focus-visible {
   outline: 3px solid var(--admin-todo);
   outline-offset: 2px;
 }
@@ -331,6 +384,7 @@ function onClick() {
 
 /* Écran tactile : pas de survol, un appui ouvre la photo en grand */
 @media (hover: none) {
+  .tile__times,
   .tile__bin:not(.tile__zoom),
   .tile__decision :deep(button) {
     display: none;
@@ -347,6 +401,7 @@ function onClick() {
   .tile__pic,
   .tile__pic img,
   .tile__bin,
+  .tile__times,
   .tile__decision :deep(button) {
     transition: none;
   }
