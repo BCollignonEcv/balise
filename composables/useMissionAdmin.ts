@@ -16,7 +16,10 @@ export interface MissionFormValues {
   bonus_label: string | null
   bonus_points: number | null
   bonus_max: number | null
+  max_attempts: number | null
   expected_answer: string | null
+  accepted_answers: string[]
+  tolerance: number | null
   target_lat: number | null
   target_lng: number | null
   radius_m: number | null
@@ -66,7 +69,7 @@ export function useMissionAdmin(gameId: string) {
    * d'image remplacés ne sont pas supprimés : une partie dupliquée peut les partager.
    */
   async function save(missionId: string | null, values: MissionFormValues, image: MissionImageChange): Promise<string> {
-    const { expected_answer, target_lat, target_lng, radius_m, ...missionFields } = values
+    const { expected_answer, accepted_answers, tolerance, target_lat, target_lng, radius_m, ...missionFields } = values
     const row: Partial<Mission> = { ...missionFields }
     if (image.file) row.image_path = await uploadImage(image.file)
     else if (image.remove) row.image_path = null
@@ -92,6 +95,8 @@ export function useMissionAdmin(gameId: string) {
       const secret: MissionSecret = {
         mission_id: id,
         expected_answer: hasText ? expected_answer : null,
+        accepted_answers: hasText ? accepted_answers : [],
+        tolerance: hasText ? tolerance : null,
         target_lat: hasGps ? target_lat : null,
         target_lng: hasGps ? target_lng : null,
         radius_m: hasGps ? radius_m : null,
@@ -112,5 +117,12 @@ export function useMissionAdmin(gameId: string) {
     if (error) throw error
   }
 
-  return { save, remove }
+  /** Essaie une réponse avec les mêmes règles que pour les joueurs. */
+  async function testAnswer(text: string, expected: string, accepted: string[], tolerance: number | null): Promise<'ok' | 'near' | 'wrong'> {
+    const { data, error } = await supabase.rpc('test_answer', { p_text: text, p_expected: expected, p_accepted: accepted, p_tolerance: tolerance })
+    if (error) throw error
+    return data as 'ok' | 'near' | 'wrong'
+  }
+
+  return { save, remove, testAnswer }
 }

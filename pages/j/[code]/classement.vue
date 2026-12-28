@@ -18,7 +18,7 @@ useHead({ title: 'Classement · Jeu de piste' })
 
     <p v-if="state.error" class="form-error" role="alert">{{ state.error }}</p>
     <p v-else-if="!state.loaded" class="muted">Chargement…</p>
-    <p v-else-if="!state.rows.length" class="muted">Aucune équipe pour l’instant.</p>
+    <p v-else-if="!state.rows.length" class="muted">Le classement est caché pour l’instant, pour garder le suspense. Il reviendra bientôt !</p>
 
     <ol v-else class="board">
       <li

@@ -65,6 +65,13 @@ export function missionProgress(
   }
 }
 
+/** Points de base en plus si tout ce qui attend était validé. Même calcul que public.get_leaderboard. */
+export function pendingPoints(submission: TeamSubmission, mission: Mission | undefined): number {
+  if (!mission || !submission.items.some(i => i.status === 'pending')) return 0
+  const weight = submission.items.reduce((sum, i) => sum + (i.status === 'refused' ? 0 : i.weight), 0)
+  return mission.base_points * Math.max(0, Math.min(mission.max_validations, Math.max(1, weight)) - validationsOf(submission))
+}
+
 /** Points d'une soumission : base (× validations accordées) + bonus obtenus. */
 export function submissionPoints(submission: Submission, mission: Mission | undefined) {
   if (!mission || validationsOf(submission) === 0) return { base: 0, bonus: 0 }

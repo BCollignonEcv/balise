@@ -19,6 +19,8 @@ export interface Mission {
   max_validations: number
   /** Photos et vidéos acceptées par équipe ; null = automatique (voir fileLimit). */
   max_files: number | null
+  /** Essais pour une réponse automatique (null : illimités). */
+  max_attempts: number | null
   bonus_label: string | null
   bonus_points: number | null
   bonus_max: number | null
@@ -50,11 +52,16 @@ export interface GameSession {
 export interface MissionSecret {
   mission_id: string
   expected_answer: string | null
+  /** Autres réponses justes. */
+  accepted_answers: string[]
+  /** Écart accepté quand la réponse est un nombre. */
+  tolerance: number | null
   target_lat: number | null
   target_lng: number | null
   radius_m: number | null
 }
 
+/** draft : fermée aux joueurs · live : ouverte. L'état affiché vient de utils/gameState. */
 export type GameStatus = 'draft' | 'live' | 'finished'
 
 /**
@@ -70,6 +77,8 @@ export interface Game {
   mode: GameMode
   starts_at: string | null
   deadline_at: string
+  /** Classement caché aux joueurs N minutes avant la fin, jusqu'à ce que l'option soit retirée. */
+  hide_leaderboard_min: number | null
   status: GameStatus
   archived_at: string | null
   theme: GameTheme
@@ -216,11 +225,7 @@ export interface GameFormValues {
   code: string | null
   starts_at: string | null
   deadline_at: string
+  hide_leaderboard_min: number | null
   status: GameStatus
 }
 
-export const GAME_STATUS_LABELS: Record<GameStatus, string> = {
-  draft: 'Brouillon',
-  live: 'En cours',
-  finished: 'Terminée',
-}

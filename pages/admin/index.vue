@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { Archive, ArchiveRestore, Copy, Trash2 } from '@lucide/vue'
-import { GAME_STATUS_LABELS, type Game } from '~/types/database'
+import type { Game } from '~/types/database'
 
 definePageMeta({ layout: 'admin' })
 useHead({ title: 'Mes parties · Admin Balise' })
@@ -12,6 +12,7 @@ const supabase = useAdminSupabase()
 const games = ref<GameRow[]>([])
 const loading = ref(true)
 const error = ref<string | null>(null)
+const now = Date.now()
 const busyId = ref<string | null>(null)
 const tab = ref<'active' | 'archived'>('active')
 
@@ -32,9 +33,6 @@ async function load() {
   else games.value = data as GameRow[]
   loading.value = false
 }
-
-/** Encore « En cours » alors que plus aucune réponse n'est acceptée. */
-const isOverdue = (game: Game) => game.status === 'live' && new Date(game.deadline_at).getTime() < Date.now()
 
 async function run(game: Game, action: () => PromiseLike<{ error: unknown }>): Promise<boolean> {
   busyId.value = game.id
@@ -59,11 +57,6 @@ async function toggleArchive(game: Game) {
   const archived_at = game.archived_at ? null : new Date().toISOString()
   // single() : une modification qui ne touche aucune ligne est signalée, au lieu de passer pour réussie.
   if (await run(game, () => supabase.from('games').update({ archived_at }).eq('id', game.id).select('id').single())) game.archived_at = archived_at
-}
-
-async function finish(game: Game) {
-  if (!window.confirm(`Clôturer « ${game.name} » ?\nLa partie passe en « Terminée ». Les joueurs peuvent toujours la consulter, et tu peux encore corriger.`)) return
-  if (await run(game, () => supabase.from('games').update({ status: 'finished' }).eq('id', game.id).select('id').single())) game.status = 'finished'
 }
 
 /** Supprime une partie archivée : équipes, joueurs, missions, réponses et leurs fichiers. */
@@ -123,7 +116,7 @@ onMounted(load)
             <thead>
               <tr>
                 <th scope="col">Partie</th>
-                <th scope="col">Statut</th>
+                <th scope="col">État</th>
                 <th scope="col">Fin des réponses</th>
                 <th scope="col">Joueurs</th>
                 <th scope="col"><span class="visually-hidden">Actions</span></th>
@@ -135,10 +128,8 @@ onMounted(load)
                   <NuxtLink :to="`/admin/parties/${game.id}`" class="game__name">{{ game.name }}</NuxtLink>
                   <span class="game__code">{{ game.code }}</span>
                 </th>
-                <td data-label="Statut">
-                  {{ GAME_STATUS_LABELS[game.status] }}<template v-if="isOverdue(game)">, délai dépassé
-                    <button type="button" class="link" :disabled="busyId === game.id" :aria-label="`Clôturer ${game.name}`" @click="finish(game)">Clôturer</button>
-                  </template>
+                <td data-label="État">
+                  {{ GAME_STATE_LABELS[gameState(game, now)] }}
                 </td>
                 <td data-label="Fin des réponses">{{ formatDateTime(game.deadline_at) }}</td>
                 <td data-label="Joueurs">{{ game.participants[0]?.count ?? 0 }}</td>
@@ -284,16 +275,6 @@ onMounted(load)
 
 .icon-btn--danger {
   color: var(--status-refused-fg);
-}
-
-.link {
-  min-height: 32px;
-  padding: 0 4px;
-  border: none;
-  background: none;
-  color: var(--color-text);
-  font-weight: 600;
-  text-decoration: underline;
 }
 
 /* Téléphone : une partie par bloc */

@@ -4,13 +4,15 @@ import type { GameSession } from '~/types/database'
 import type { SessionFormValues } from '~/composables/useSessionAdmin'
 
 /** Sessions d'une partie : liste, ajout, modification, suppression. */
-const props = defineProps<{ gameId: string; startsAt: string | null }>()
+const props = defineProps<{ gameId: string; startsAt: string | null; deadlineAt: string; live: boolean }>()
 
 const sessionAdmin = useSessionAdmin(props.gameId)
 // Liste partagée avec le menu : elle se met à jour partout en même temps.
 const { state, refresh } = useAdminGame()
 const sessions = computed(() => state.value.sessions)
 const startsAtMs = computed(() => (props.startsAt ? new Date(props.startsAt).getTime() : null))
+
+const deadlineMs = computed(() => new Date(props.deadlineAt).getTime())
 
 /** Session en cours d'édition : son id, « new » pour une création, null sinon. */
 const editing = ref<string | null>(null)
@@ -51,11 +53,20 @@ async function run(action: () => Promise<unknown>) {
     editing.value = null
   }
   catch (e) {
+    await refresh() // la barre revient à ses horaires enregistrés
     error.value = friendlyError(e)
   }
   finally {
     saving.value = false
   }
+}
+
+/** Heure de début connue : la nouvelle session est créée tout de suite, sa barre se règle ensuite. */
+function add() {
+  if (startsAtMs.value === null) return edit('new')
+  const total = Math.floor((deadlineMs.value - startsAtMs.value) / 60_000)
+  const start = Math.min(defaults.value.start_offset_min, Math.max(0, total - 60))
+  run(() => sessionAdmin.save(null, { ...defaults.value, start_offset_min: start, end_offset_min: Math.min(start + 60, Math.max(start + 15, total)) }))
 }
 
 const save = (values: SessionFormValues) =>
@@ -75,12 +86,24 @@ function destroy(session: GameSession) {
   <section class="panel">
     <h2 class="panel__title">Sessions</h2>
     <p class="field__hint">
-      <template v-if="sessions.length">Avant l’ouverture, les équipes voient seulement le titre des missions. Le fil rouge couvre toute la partie.</template>
+      <template v-if="sessions.length"><template v-if="startsAtMs">Glisse une barre pour la déplacer, tire un bord pour l’allonger ou la réduire. </template>Avant l’ouverture, les équipes voient seulement le titre des missions.</template>
       <template v-else>Facultatives. Sans session, toutes les missions sont disponibles pendant toute la partie. Avec des sessions, elles s’ouvrent et se ferment à l’heure choisie.</template>
       <template v-if="sessions.length && !startsAtMs"><br>Les heures seront connues une fois l’heure de début de la partie fixée.</template>
     </p>
 
-    <ul v-if="sessions.length" class="sessions">
+    <AdminSessionBars
+      v-if="sessions.length && startsAtMs !== null"
+      :sessions="sessions"
+      :starts-at-ms="startsAtMs"
+      :deadline-ms="deadlineMs"
+      :live="live"
+      @save="(session, values) => run(() => sessionAdmin.save(session.id, values))"
+      @remove="destroy"
+    />
+    <p v-if="error && startsAtMs !== null" class="form-error" role="alert">{{ error }}</p>
+
+    <!-- Heure de début pas encore fixée : durées depuis le lancement -->
+    <ul v-if="sessions.length && startsAtMs === null" class="sessions">
       <li v-for="s in sessions" :key="s.id">
         <AdminSessionForm
           v-if="editing === s.id"
@@ -115,7 +138,7 @@ function destroy(session: GameSession) {
       @cancel="edit(null)"
     />
     <div v-else>
-      <AppButton variant="outline" @click="edit('new')">
+      <AppButton variant="outline" :disabled="saving" @click="add">
         <Plus :size="16" aria-hidden="true" /> Ajouter une session
       </AppButton>
     </div>

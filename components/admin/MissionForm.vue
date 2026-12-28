@@ -43,6 +43,11 @@ const form = reactive({
   bonusPoints: m?.bonus_points ?? 10,
   bonusMax: m?.bonus_max ?? 1,
   expectedAnswer: s?.expected_answer ?? '',
+  /** Une par ligne. */
+  acceptedAnswers: (s?.accepted_answers ?? []).join('\n'),
+  tolerance: (s?.tolerance ?? '') as number | '',
+  limitAttempts: m?.max_attempts != null,
+  maxAttempts: m?.max_attempts ?? 3,
   coordinates: s?.target_lat != null && s?.target_lng != null ? `${s.target_lat}, ${s.target_lng}` : '',
   radius: s?.radius_m ?? 50,
 })
@@ -96,7 +101,9 @@ const typesHint = computed(() => {
 const validationHint = computed(() => {
   if (form.validationMode === 'manual') return ['La réponse reste en attente jusqu’à ta décision.']
   const hints: string[] = []
-  if (hasType('text')) hints.push('Texte : validé s’il correspond à la réponse attendue (sans tenir compte des majuscules, accents et espaces superflus), sinon refusé.')
+  if (hasType('text')) hints.push(form.sessionId && form.isKey
+    ? 'Texte : validé s’il est juste, sans tenir compte des majuscules, accents, tirets et articles. Sinon refusé.'
+    : 'Texte : validé s’il est juste, sans tenir compte des majuscules, accents, tirets et articles. Presque juste (une ou deux lettres d’écart), ou faux mais envoyé avec une photo : tu décides. Sinon refusé.')
   if (hasType('gps')) hints.push('Position : validée si elle est dans le rayon défini, sinon refusée.')
   if (hasType('photo') || hasType('video')) {
     hints.push(hints.length
@@ -107,7 +114,39 @@ const validationHint = computed(() => {
 })
 
 const needsExpectedText = computed(() => form.validationMode === 'auto' && hasType('text'))
+/** La réponse attendue est un nombre seul : une marge d'erreur a un sens. */
+const isNumeric = computed(() => /^\s*[+-]?\d[\d\s]*([.,]\d+)?\s*$/.test(form.expectedAnswer))
+const acceptedList = computed(() => form.acceptedAnswers.split('\n').map(a => a.trim()).filter(Boolean))
+
+/* ---- Tester une réponse ---- */
+const { testAnswer } = useMissionAdmin(game.value?.id ?? '')
+const trial = ref('')
+const trialResult = ref<'ok' | 'near' | 'wrong' | null>(null)
+const trialError = ref<string | null>(null)
+const TRIAL_TEXT = { ok: 'Juste : validée tout de suite.', near: 'Presque juste : en attente de ta décision.', wrong: 'Fausse : refusée.' }
+let trialTimer: ReturnType<typeof setTimeout> | undefined
+watch(() => [trial.value, form.expectedAnswer, form.acceptedAnswers, form.tolerance], () => {
+  clearTimeout(trialTimer)
+  trialResult.value = null
+  if (!trial.value.trim() || !form.expectedAnswer.trim()) return
+  trialTimer = setTimeout(async () => {
+    const tested = trial.value
+    trialError.value = null
+    try {
+      const result = await testAnswer(tested, form.expectedAnswer, acceptedList.value, isNumeric.value && form.tolerance !== '' ? form.tolerance : null)
+      // Une mission clé tranche toujours : pas de « presque »
+      if (tested === trial.value) trialResult.value = result === 'near' && form.sessionId && form.isKey ? 'wrong' : result
+    }
+    catch (e) {
+      trialError.value = friendlyError(e)
+    }
+  }, 350)
+})
+onBeforeUnmount(() => clearTimeout(trialTimer))
+
 const needsTarget = computed(() => form.validationMode === 'auto' && hasType('gps'))
+
+const limitsAttempts = computed(() => (needsExpectedText.value || needsTarget.value) && form.limitAttempts)
 
 /* ---- Coordonnées GPS ---- */
 function parseCoordinates(value: string): { lat: number; lng: number } | null {
@@ -150,6 +189,15 @@ function useCurrentPosition() {
   )
 }
 
+/** Points au mieux pour une équipe, calculés pendant la saisie. */
+const maxPoints = computed(() => {
+  const times = form.repeatable ? form.maxValidations : 1
+  if (!isInt(form.basePoints, 0) || !isInt(times, 1)) return null
+  const bonus = form.hasBonus && isInt(form.bonusPoints, 1) && isInt(form.bonusMax, 1) ? form.bonusPoints * form.bonusMax : 0
+  const parts = [times > 1 ? `${times} × ${form.basePoints}` : '', bonus ? `${bonus} de bonus` : ''].filter(Boolean)
+  return { total: form.basePoints * times + bonus, detail: parts.length ? parts.join(' + ') : '' }
+})
+
 /* ---- Envoi ---- */
 const validationError = ref<string | null>(null)
 
@@ -172,6 +220,8 @@ function submit() {
     if (!isInt(form.bonusMax, 1)) return fail('Le nombre maximum de bonus doit être d’au moins 1.')
   }
   if (needsExpectedText.value && !form.expectedAnswer.trim()) return fail('Indique la réponse attendue.')
+  if (needsExpectedText.value && isNumeric.value && form.tolerance !== '' && !(form.tolerance >= 0)) return fail('La marge d’erreur doit être un nombre positif.')
+  if (limitsAttempts.value && !isInt(form.maxAttempts, 1)) return fail('Le nombre d’essais doit être d’au moins 1.')
   if (needsTarget.value) {
     if (!parsedTarget.value) return fail('Coordonnées cibles invalides. Format attendu : 48.858370, 2.294481')
     if (!isInt(form.radius, 1)) return fail('Le rayon de tolérance doit être un nombre entier de mètres.')
@@ -194,7 +244,10 @@ function submit() {
       bonus_label: form.hasBonus ? form.bonusLabel.trim() : null,
       bonus_points: form.hasBonus ? form.bonusPoints : null,
       bonus_max: form.hasBonus ? form.bonusMax : null,
+      max_attempts: limitsAttempts.value ? form.maxAttempts : null,
       expected_answer: needsExpectedText.value ? form.expectedAnswer.trim() : null,
+      accepted_answers: needsExpectedText.value ? acceptedList.value : [],
+      tolerance: needsExpectedText.value && isNumeric.value && form.tolerance !== '' ? form.tolerance : null,
       target_lat: needsTarget.value ? parsedTarget.value!.lat : null,
       target_lng: needsTarget.value ? parsedTarget.value!.lng : null,
       radius_m: needsTarget.value ? form.radius : null,
@@ -288,8 +341,24 @@ function submit() {
       <div v-if="needsExpectedText" class="field">
         <label class="field__label" for="m-expected">Réponse attendue</label>
         <input id="m-expected" v-model="form.expectedAnswer" class="input" type="text" autocomplete="off" placeholder="Ex. : Phare de Kermorvan">
-        <span class="field__hint">Jamais visible par les participants.</span>
+        <span class="field__hint">Jamais visible par les participants. Pour un nombre, écris-le seul : « 6159 jours » sera accepté aussi.</span>
       </div>
+      <template v-if="needsExpectedText">
+        <div v-if="isNumeric" class="field">
+          <label class="field__label" for="m-tolerance">Marge d’erreur <span class="optional">(facultative)</span></label>
+          <input id="m-tolerance" v-model.number="form.tolerance" class="input input--short" type="number" inputmode="decimal" min="0" step="any" placeholder="0">
+          <span class="field__hint">Avec 2, une réponse juste à 2 près est acceptée.</span>
+        </div>
+        <div class="field">
+          <label class="field__label" for="m-accepted">Autres réponses acceptées <span class="optional">(facultatif)</span></label>
+          <textarea id="m-accepted" v-model="form.acceptedAnswers" class="input" rows="2" placeholder="Une par ligne" />
+        </div>
+        <div class="field">
+          <label class="field__label" for="m-trial">Tester une réponse</label>
+          <input id="m-trial" v-model="trial" class="input" type="text" autocomplete="off" placeholder="Écris ce qu’une équipe pourrait répondre">
+          <span class="trial" role="status" :class="trialResult && `trial--${trialResult}`">{{ trialResult ? TRIAL_TEXT[trialResult] : trialError }}</span>
+        </div>
+      </template>
 
       <template v-if="needsTarget">
         <div class="field">
@@ -312,6 +381,14 @@ function submit() {
           <span class="field__hint">Tiens compte de l’imprécision du GPS des téléphones : 30 à 50 m minimum conseillés.</span>
         </div>
       </template>
+
+      <div v-if="needsExpectedText || needsTarget" class="field">
+        <AppSwitch v-model="form.limitAttempts" label="Limiter le nombre d’essais" hint="Illimité par défaut. Une fois les essais épuisés, toi seul peux encore valider la mission." />
+        <template v-if="form.limitAttempts">
+          <label class="field__label" for="m-attempts">Essais par équipe</label>
+          <input id="m-attempts" v-model.number="form.maxAttempts" class="input input--short" type="number" inputmode="numeric" min="1" step="1">
+        </template>
+      </div>
     </section>
 
     <!-- Répétition et bonus -->
@@ -369,6 +446,7 @@ function submit() {
         :max-validations="form.repeatable ? form.maxValidations : 1"
       />
     </div>
+    <p v-if="maxPoints" class="max">Maximum par équipe : <strong>{{ maxPoints.total }} pts</strong><span>{{ maxPoints.detail }}</span></p>
     </div>
 
     <div class="panel side-card">
@@ -408,6 +486,35 @@ function submit() {
 </template>
 
 <style scoped>
+.max {
+  display: grid;
+  color: var(--color-text-muted);
+}
+
+.max strong {
+  color: var(--color-text);
+  font-size: 1.25rem;
+}
+
+.trial {
+  min-height: 1.5em;
+  color: var(--color-text-muted);
+  font-size: 0.9375rem;
+  font-weight: 600;
+}
+
+.trial--ok {
+  color: #177A42;
+}
+
+.trial--near {
+  color: var(--admin-todo-text);
+}
+
+.trial--wrong {
+  color: var(--status-refused-fg);
+}
+
 .mission-form__preview {
   display: flex;
   flex-direction: column;

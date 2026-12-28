@@ -10,6 +10,8 @@ const props = defineProps<{
   position: number
   mode: 'single' | 'batch'
   selected: boolean
+  /** Bonne réponse, rappelée sur un texte. */
+  expected?: string | null
   /** Numéro du doublon possible. */
   duplicate?: number
 }>()
@@ -52,7 +54,7 @@ function onClick() {
           <video :src="`${url}#t=0.1`" muted playsinline preload="metadata" />
           <Play class="tile__play" :size="34" aria-hidden="true" />
         </template>
-        <span v-else-if="item.kind === 'text'" class="tile__text">« {{ item.text_answer }} »</span>
+        <span v-else-if="item.kind === 'text'" class="tile__text">« {{ item.text_answer }} »<small v-if="expected">Attendu : {{ expected }}</small></span>
         <span v-else-if="item.kind === 'gps'" class="tile__text">
           Position
           <small v-if="item.distance_m != null">à {{ Math.round(item.distance_m) }} m de la cible</small>

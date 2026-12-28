@@ -1,13 +1,22 @@
 <script setup lang="ts">
-import { GAME_STATUS_LABELS, type GameStatus } from '~/types/database'
+import type { Game } from '~/types/database'
 
-defineProps<{ status: GameStatus; archived?: boolean }>()
+const props = defineProps<{ game: Pick<Game, 'status' | 'starts_at' | 'deadline_at' | 'archived_at'> }>()
+
+const now = ref(Date.now())
+let timer: ReturnType<typeof setInterval> | undefined
+onMounted(() => (timer = setInterval(() => (now.value = Date.now()), 15_000)))
+onBeforeUnmount(() => clearInterval(timer))
+// Dates modifiées : l'heure est relue tout de suite
+watch(() => props.game, () => (now.value = Date.now()), { deep: true })
+
+const state = computed(() => (props.game.archived_at ? 'archived' : gameState(props.game, now.value)))
 </script>
 
 <template>
-  <span class="pill" :class="archived ? 'pill--archived' : `pill--${status}`">
-    <span v-if="status === 'live' && !archived" class="pill__dot" aria-hidden="true" />
-    {{ archived ? 'Archivée' : GAME_STATUS_LABELS[status] }}
+  <span class="pill" :class="`pill--${state}`">
+    <span v-if="state === 'live'" class="pill__dot" aria-hidden="true" />
+    {{ state === 'archived' ? 'Archivée' : GAME_STATE_LABELS[state] }}
   </span>
 </template>
 
@@ -31,7 +40,7 @@ defineProps<{ status: GameStatus; archived?: boolean }>()
   background: currentColor;
 }
 
-.pill--draft {
+.pill--preparing {
   background: var(--status-pending-bg);
   color: var(--status-pending-fg);
 }
@@ -41,6 +50,7 @@ defineProps<{ status: GameStatus; archived?: boolean }>()
   color: var(--admin-live-fg);
 }
 
+.pill--upcoming,
 .pill--finished,
 .pill--archived {
   background: var(--status-todo-bg);

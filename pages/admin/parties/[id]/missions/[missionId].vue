@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Check, Image, LayoutGrid, Trash2 } from '@lucide/vue'
+import { Check, Image, LayoutGrid, Maximize2, Trash2 } from '@lucide/vue'
 import type { MissionSecret } from '~/types/database'
 import type { MissionWithSecret } from '~/composables/useAdminReview'
 import type { MissionFormValues, MissionImageChange } from '~/composables/useMissionAdmin'
@@ -43,6 +43,8 @@ const MODES = [
   { value: 'single', label: 'Image par image', icon: Image },
   { value: 'batch', label: 'Par sélection', icon: LayoutGrid },
 ] as const
+/** « En grand » ouvre la vue agrandie par-dessus ; en la fermant, on retrouve sa façon de corriger. */
+const reviewTab = ref<{ openLarge: () => void } | null>(null)
 const MODE_KEY = 'balise-correction'
 const mode = ref<'single' | 'batch'>(localStorage.getItem(MODE_KEY) === 'batch' ? 'batch' : 'single')
 function setMode(value: 'single' | 'batch') {
@@ -112,6 +114,9 @@ onMounted(load)
           <button v-for="m in MODES" :key="m.value" type="button" class="mode__btn" :aria-pressed="mode === m.value" @click="setMode(m.value)">
             <component :is="m.icon" :size="18" aria-hidden="true" /> {{ m.label }}
           </button>
+          <button type="button" class="mode__btn" :disabled="!review.submissions.value.length" @click="reviewTab?.openLarge()">
+            <Maximize2 :size="17" aria-hidden="true" /> En grand
+          </button>
         </div>
       </template>
     </AdminTopBar>
@@ -122,7 +127,7 @@ onMounted(load)
     <template v-else-if="mission">
       <AdminTabs label="Mission" :tabs="tabs" replace />
 
-      <AdminMissionReview v-if="isReview" :mode="mode" :mission="mission" :review="review" :initial-team="typeof route.query.equipe === 'string' ? route.query.equipe : null" />
+      <AdminMissionReview v-if="isReview" ref="reviewTab" :mode="mode" :mission="mission" :review="review" :initial-team="typeof route.query.equipe === 'string' ? route.query.equipe : null" />
       <!-- Masqué et non retiré : une saisie en cours n'est pas perdue en passant sur Correction -->
       <AdminMissionForm
         v-show="!isReview"
@@ -184,8 +189,24 @@ onMounted(load)
   white-space: nowrap;
 }
 
-.mode__btn:hover {
+.mode__btn:hover:not(:disabled) {
   background: #E4E1DA;
+}
+
+.mode__btn:disabled {
+  opacity: 0.45;
+}
+
+@media (max-width: 480px) {
+  .mode__btn {
+    gap: 6px;
+    padding: 0 9px;
+    font-size: 0.8125rem;
+  }
+
+  .mode__btn :deep(svg) {
+    width: 15px;
+  }
 }
 
 .mode__btn[aria-pressed='true'] {

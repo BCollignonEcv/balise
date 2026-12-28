@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Archive, ArchiveRestore, Check, Copy, RotateCcw, Save } from '@lucide/vue'
+import { Archive, ArchiveRestore, Check, Copy, Play, RotateCcw, Save, Square } from '@lucide/vue'
 import type { Game, GameFormValues } from '~/types/database'
 
 // key : recharge la page quand on passe d'une partie à une autre (ex. après duplication)
@@ -16,6 +16,8 @@ const loadError = ref<string | null>(null)
 const saving = ref(false)
 const saveError = ref<string | null>(null)
 const savedAt = ref<number | null>(null)
+/** Sessions raccourcies par le dernier enregistrement. */
+const fitted = ref(0)
 const actionError = ref<string | null>(null)
 const actionNotice = ref<string | null>(null)
 const busy = ref(false)
@@ -31,7 +33,25 @@ async function load() {
   loading.value = false
 }
 
+/** Sessions qui dépassent les nouveaux horaires de la partie : raccourcies, ou avancées si besoin. */
+function fitSessions(values: GameFormValues) {
+  if (!values.starts_at) return []
+  const total = Math.floor((new Date(values.deadline_at).getTime() - new Date(values.starts_at).getTime()) / 60_000)
+  return menu.value.sessions.filter(s => s.end_offset_min > total && total >= 15)
+    .map(s => ({ ...s, start_offset_min: Math.min(s.start_offset_min, total - 15), end_offset_min: total }))
+}
+
+/** Sessions ouvertes en ce moment que ces horaires fermeraient. */
+function closedBy(values: GameFormValues) {
+  const before = game.value
+  if (before?.status !== 'live' || !before.starts_at || !values.starts_at) return []
+  const [from, to] = [before.starts_at, values.starts_at].map(iso => new Date(iso).getTime()) as [number, number]
+  return menu.value.sessions.filter(s => sessionState(s, from, Date.now()) === 'open' && sessionState(s, to, Date.now()) !== 'open')
+}
+
 async function save(values: GameFormValues) {
+  const closed = closedBy(values)
+  if (closed.length && !window.confirm(`Avec ces horaires, ${closed.map(s => `« ${s.label} »`).join(', ')} se ferme${closed.length > 1 ? 'nt' : ''} tout de suite pour les équipes. Continuer ?`)) return
   saving.value = true
   saveError.value = null
   savedAt.value = null
@@ -43,8 +63,49 @@ async function save(values: GameFormValues) {
   }
   game.value = data as Game
   savedAt.value = Date.now()
+  fitted.value = 0
+  for (const s of fitSessions(values)) {
+    const { error: err } = await supabase.from('game_sessions')
+      .update({ start_offset_min: s.start_offset_min, end_offset_min: s.end_offset_min }).eq('id', s.id)
+    if (err) saveError.value = friendlyError(err)
+    else fitted.value++
+  }
   scheduleRefresh()
   justDuplicated.value = false
+}
+
+/* ---- Démarrer ou terminer tout de suite ---- */
+const now = ref(Date.now())
+let clock: ReturnType<typeof setInterval> | undefined
+onMounted(() => (clock = setInterval(() => (now.value = Date.now()), 15_000)))
+onBeforeUnmount(() => clearInterval(clock))
+const state = computed(() => (game.value ? gameState(game.value, now.value) : 'preparing'))
+const canStart = computed(() => !!game.value && (state.value === 'preparing' || state.value === 'upcoming')
+  && new Date(game.value.deadline_at).getTime() > now.value)
+
+async function setDates(values: Partial<Pick<Game, 'starts_at' | 'deadline_at' | 'status'>>, notice: string) {
+  busy.value = true
+  launchError.value = null
+  launchNotice.value = null
+  const { data, error } = await supabase.from('games').update(values).eq('id', gameId).select('*').single()
+  busy.value = false
+  if (error) return (launchError.value = friendlyError(error))
+  game.value = data as Game
+  now.value = Date.now()
+  launchNotice.value = notice
+  scheduleRefresh()
+}
+const launchError = ref<string | null>(null)
+const launchNotice = ref<string | null>(null)
+
+function startNow() {
+  const sessions = menu.value.sessions.length ? ' Les sessions partent de maintenant.' : ''
+  if (!window.confirm(`Démarrer « ${game.value!.name} » maintenant ? Les joueurs peuvent entrer et répondre tout de suite.${sessions}`)) return
+  setDates({ status: 'live', starts_at: new Date().toISOString() }, 'C’est parti : la partie est en cours.')
+}
+function endNow() {
+  if (!window.confirm(`Terminer « ${game.value!.name} » maintenant ? Plus aucune réponse ne sera acceptée. Les joueurs peuvent toujours la consulter, et tu peux encore corriger.`)) return
+  setDates({ status: 'live', deadline_at: new Date().toISOString() }, 'La partie est terminée. Pour la rouvrir, repousse la date limite.')
 }
 
 async function duplicate() {
@@ -104,7 +165,7 @@ async function resetResponses() {
 
 /**
  * Partie avec sessions dont le chrono a déjà tourné : l'heure de début est effacée. Elle sera fixée
- * au prochain lancement, ou tout de suite par le serveur si la partie est « En cours ».
+ * à l'ouverture aux joueurs, ou tout de suite par le serveur si la partie est déjà ouverte.
  */
 async function resetClock() {
   const g = game.value
@@ -117,7 +178,7 @@ async function resetClock() {
   game.value = data as Game
   actionNotice.value += game.value.starts_at
     ? ' Le chrono des sessions repart de maintenant.'
-    : ' Le chrono des sessions démarrera au prochain lancement.'
+    : ' Le chrono des sessions démarrera quand tu lanceras la partie.'
 }
 
 async function toggleArchive() {
@@ -165,7 +226,8 @@ onMounted(async () => {
         <p v-if="savedAt" class="saved" role="status"><Check :size="16" aria-hidden="true" /> Modifications enregistrées</p>
       </section>
 
-      <AdminSessionsPanel :game-id="gameId" :starts-at="game.starts_at" />
+      <p v-if="fitted" class="saved" role="status">{{ fitted > 1 ? `${fitted} sessions ont été raccourcies` : 'Une session a été raccourcie' }} pour tenir dans la partie.</p>
+      <AdminSessionsPanel :game-id="gameId" :starts-at="game.starts_at" :deadline-at="game.deadline_at" :live="state === 'live'" />
 
       </div>
 
@@ -177,6 +239,17 @@ onMounted(async () => {
         </AdminActionButton>
         <p v-if="savedAt" class="saved"><Check :size="16" aria-hidden="true" /> Modifications enregistrées</p>
         <p v-if="saveError" class="form-error">{{ saveError }}</p>
+      </section>
+      <section class="panel">
+        <div class="launch">
+          <h2 class="panel__title">Lancement</h2>
+          <AdminGameStatusPill :game="game" />
+        </div>
+        <AdminActionButton v-if="canStart" :icon="Play" :disabled="busy" @click="startNow">Démarrer maintenant</AdminActionButton>
+        <AdminActionButton v-else-if="state === 'live'" :icon="Square" :disabled="busy" @click="endNow">Terminer maintenant</AdminActionButton>
+        <p v-else class="field__hint">La date limite est passée : repousse-la pour {{ state === 'finished' ? 'rouvrir' : 'lancer' }} la partie.</p>
+        <p v-if="launchNotice" class="saved" role="status"><Check :size="16" aria-hidden="true" /> {{ launchNotice }}</p>
+        <p v-if="launchError" class="form-error" role="alert">{{ launchError }}</p>
       </section>
       <section class="panel">
         <h2 class="panel__title">Actions sensibles</h2>
@@ -203,6 +276,13 @@ onMounted(async () => {
 </template>
 
 <style scoped>
+.launch {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
 .page {
   display: flex;
   flex-direction: column;

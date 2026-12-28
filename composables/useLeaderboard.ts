@@ -8,6 +8,8 @@ export interface LeaderboardRow {
   total_points: number
   validated_missions: number
   rank: number
+  /** Points à gagner si tout ce qui attend était validé. */
+  pending_points: number
 }
 
 interface LeaderboardState {

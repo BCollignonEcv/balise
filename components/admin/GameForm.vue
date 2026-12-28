@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { GAME_STATUS_LABELS, type Game, type GameFormValues, type GameStatus } from '~/types/database'
+import type { Game, GameFormValues } from '~/types/database'
 
 const props = defineProps<{
   game?: Game | null
@@ -12,12 +12,21 @@ const props = defineProps<{
 
 const emit = defineEmits<{ submit: [values: GameFormValues] }>()
 
+/** Ancienne partie clôturée avant l'heure : sa vraie fin est maintenant, pas la date prévue. */
+function deadlineOf(game: Game | null | undefined) {
+  const early = game?.status === 'finished' && new Date(game.deadline_at).getTime() > Date.now()
+    && (!game.starts_at || new Date(game.starts_at).getTime() < Date.now() - 60_000)
+  return isoToLocalInput(early ? new Date().toISOString() : game?.deadline_at)
+}
+
 const form = reactive({
   name: props.game?.name ?? '',
   code: props.game?.code ?? '',
   startsAt: isoToLocalInput(props.game?.starts_at),
-  deadlineAt: isoToLocalInput(props.game?.deadline_at),
-  status: (props.game?.status ?? 'draft') as GameStatus,
+  deadlineAt: deadlineOf(props.game),
+  open: !!props.game && props.game.status !== 'draft',
+  hideLeaderboard: props.game?.hide_leaderboard_min != null,
+  hideMinutes: props.game?.hide_leaderboard_min ?? 30,
 })
 
 /*
@@ -29,13 +38,13 @@ watch(() => props.game, (game) => {
   form.name = game.name
   form.code = game.code
   form.startsAt = isoToLocalInput(game.starts_at)
-  form.deadlineAt = isoToLocalInput(game.deadline_at)
-  form.status = game.status
+  form.deadlineAt = deadlineOf(game)
+  form.open = game.status !== 'draft'
+  form.hideLeaderboard = game.hide_leaderboard_min != null
+  form.hideMinutes = game.hide_leaderboard_min ?? form.hideMinutes
 })
 
-const statuses: GameStatus[] = ['draft', 'live', 'finished']
 const isEdit = computed(() => !!props.game)
-const deadlineLocked = computed(() => isEdit.value && form.status === 'finished')
 
 const validationError = ref<string | null>(null)
 
@@ -67,9 +76,15 @@ function submit() {
     return (validationError.value = 'Le code doit contenir entre 4 et 12 caractères.')
   }
 
+  if (form.hideLeaderboard && (!Number.isInteger(form.hideMinutes) || form.hideMinutes < 0)) {
+    return (validationError.value = 'La durée pendant laquelle le classement est caché doit être un nombre entier de minutes.')
+  }
+
   // Lancement d'une partie dont le chrono a déjà tourné (répétition, copie) : sans remise à
   // zéro, les premières sessions seraient déjà terminées. Vidée, l'heure est fixée au lancement.
-  const launching = form.status === 'live' && props.game && props.game.status !== 'live'
+  const launching = form.open && props.game && props.game.status !== 'live'
+  const closing = !form.open && props.game && props.game.status !== 'draft'
+  if (closing && !window.confirm('Fermer la partie aux joueurs ? Ils ne pourront plus y entrer ni répondre, jusqu’à ce que tu la rouvres. Rien n’est effacé.')) return
   if (launching && props.withSessions && starts && new Date(starts).getTime() < Date.now()
     && window.confirm(
       `Le chrono des sessions a déjà démarré : ${formatDateTime(starts)}.\n\n`
@@ -82,7 +97,8 @@ function submit() {
     code: code || null,
     starts_at: starts,
     deadline_at: deadline,
-    status: form.status,
+    hide_leaderboard_min: form.hideLeaderboard ? form.hideMinutes : null,
+    status: form.open ? 'live' : 'draft',
   })
 }
 </script>
@@ -115,7 +131,7 @@ function submit() {
         <label class="field__label" for="game-start">Date de début</label>
         <input id="game-start" v-model="form.startsAt" class="input" type="datetime-local">
         <span class="field__hint">
-          Point de départ des sessions. Laissée vide, elle est fixée au moment où la partie passe « En cours ».
+          Point de départ des sessions. Laissée vide, la partie commence dès que tu l’ouvres aux joueurs.
         </span>
       </div>
       <div class="field">
@@ -126,24 +142,29 @@ function submit() {
           class="input"
           type="datetime-local"
           required
-          :disabled="deadlineLocked"
         >
-        <span v-if="deadlineLocked" class="field__hint">Repasse la partie « En cours » pour prolonger le jeu.</span>
+        <span class="field__hint">À cette heure, plus aucune réponse n’est acceptée. Repousse-la pour prolonger ou rouvrir la partie.</span>
       </div>
     </div>
 
-    <fieldset class="field game-form__status">
-      <legend class="field__label">Statut</legend>
-      <div class="segmented">
-        <label v-for="s in statuses" :key="s" class="segmented__option" :class="{ 'is-active': form.status === s }">
-          <input v-model="form.status" class="visually-hidden" type="radio" name="status" :value="s">
-          {{ GAME_STATUS_LABELS[s] }}
-        </label>
+    <AppSwitch
+      v-model="form.open"
+      label="Ouverte aux joueurs"
+      hint="Désactivée, la partie est en préparation : personne ne peut la rejoindre. Ouverte avant l’heure de début, elle laisse les joueurs choisir leur nom et découvrir les missions, sans pouvoir répondre."
+    />
+
+    <div class="field">
+      <AppSwitch
+        v-model="form.hideLeaderboard"
+        label="Cacher le classement en fin de partie"
+        hint="Pour garder le suspense. Les joueurs le retrouvent quand tu désactives cette option, par exemple après la correction."
+      />
+      <div v-if="form.hideLeaderboard" class="game-form__hide">
+        <label for="game-hide">Caché pendant les</label>
+        <input id="game-hide" v-model.number="form.hideMinutes" class="input" type="number" inputmode="numeric" min="0" step="5">
+        <span>dernières minutes, et après la fin</span>
       </div>
-      <span class="field__hint">
-        Brouillon : invisible des participants · En cours : jouable · Terminée : lecture seule.
-      </span>
-    </fieldset>
+    </div>
 
     <p v-if="validationError || error" class="form-error" role="alert">{{ validationError || error }}</p>
 
@@ -154,6 +175,17 @@ function submit() {
 </template>
 
 <style scoped>
+.game-form__hide {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.game-form__hide .input {
+  width: 92px;
+}
+
 .game-form {
   display: flex;
   flex-direction: column;
@@ -175,41 +207,5 @@ function submit() {
     grid-template-columns: 1fr 1fr;
     align-items: start;
   }
-}
-
-.game-form__status {
-  margin: 0;
-  padding: 0;
-  border: none;
-}
-
-.segmented {
-  display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: var(--space-1);
-  padding: var(--space-1);
-  border: 1px solid var(--control-border);
-  border-radius: var(--radius-md);
-  background: var(--control-bg);
-}
-
-.segmented__option {
-  display: grid;
-  place-items: center;
-  min-height: 40px;
-  border-radius: var(--radius-sm);
-  font-weight: 600;
-  font-size: 0.9375rem;
-  cursor: pointer;
-}
-
-.segmented__option.is-active {
-  background: var(--color-text);
-  color: var(--color-surface);
-}
-
-.segmented__option:has(:focus-visible) {
-  outline: 2px solid var(--color-secondary);
-  outline-offset: 2px;
 }
 </style>

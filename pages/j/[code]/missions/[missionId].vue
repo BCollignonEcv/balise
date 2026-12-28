@@ -56,6 +56,9 @@ const closedReason = computed(() => {
       ? `Bravo ! Nombre maximum de validations atteint (${mission.value!.max_validations}).`
       : 'Mission validée, bravo !'
   }
+  const max = mission.value!.max_attempts
+  const tries = items.value.filter(i => !i.media && i.status === 'refused' && i.auto_validated).length
+  if (max != null && tries >= max && !(acceptsFiles.value && filesLeft.value > 0)) return `Ton équipe a utilisé ses ${max} essai${max > 1 ? 's' : ''} pour cette mission.`
   // Encore de la place pour une photo, ou pour un texte ou une position ?
   const types = mission.value!.answer_types
   const acceptsFile = acceptsFiles.value && filesLeft.value > 0

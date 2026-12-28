@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Copy, Maximize2, Minus, PackageCheck, Plus, X } from '@lucide/vue'
+import { Copy, Minus, PackageCheck, Plus, X } from '@lucide/vue'
 import type { AnswerItem, RefusalReason } from '~/types/database'
 import type { MissionWithSecret } from '~/composables/useAdminReview'
 import type { useMissionReview } from '~/composables/useMissionReview'
@@ -210,7 +210,18 @@ async function validateAnyway() {
 
 /* ---- Vue agrandie ---- */
 const openId = ref<string | null>(null)
-const pendingItems = computed(() => items.value.filter(i => i.status === 'pending'))
+
+/** Première photo à corriger : de l'équipe affichée, sinon de la première équipe qui en a. Tout corrigé : la première. */
+function openLarge() {
+  const isPending = (i: AnswerItem) => i.status === 'pending'
+  const row = [current.value, ...rows.value].find(r => r?.items.some(isPending)) ?? [current.value, ...rows.value].find(r => r?.items.length)
+  if (!row) return
+  clearSelection()
+  refusedIds.value = []
+  teamId.value = row.team.id
+  openId.value = (row.items.find(isPending) ?? row.items[0]!).id
+}
+defineExpose({ openLarge })
 
 /** Une décision passe à la prochaine photo à corriger ; à la dernière, la vue se ferme. */
 function advance(from: AnswerItem) {
@@ -255,9 +266,8 @@ function refuseInViewer(item: AnswerItem) {
       </div>
 
       <template v-if="current">
-        <div v-if="pendingItems.length || groups.length" class="bar bar__narrow">
-          <AdminActionButton v-if="pendingItems.length" variant="dark" :icon="Maximize2" @click="openId = pendingItems[0]!.id">Corriger en grand</AdminActionButton>
-          <AdminActionButton v-if="groups.length" :icon="Copy" :count="groups.length" @click="compareWithTwin(groups[0]![0]!)">{{ duplicatesLabel }}</AdminActionButton>
+        <div v-if="groups.length" class="bar bar__narrow">
+          <AdminActionButton :icon="Copy" :count="groups.length" @click="compareWithTwin(groups[0]![0]!)">{{ duplicatesLabel }}</AdminActionButton>
         </div>
 
         <ul v-if="current.items.length" class="grid">
@@ -267,6 +277,7 @@ function refuseInViewer(item: AnswerItem) {
             :item="item"
             :url="item.media ? urls[item.media.path] : undefined"
             :position="i + 1"
+            :expected="mission.secret?.expected_answer"
             :mode="mode"
             :selected="selectedIds.includes(item.id)"
             :duplicate="groupNumber.get(item.id)"
@@ -312,11 +323,8 @@ function refuseInViewer(item: AnswerItem) {
         <NuxtLink :to="`/admin/parties/${mission.game_id}/validation/${current.team.id}`" class="link">Score et ajustements de l’équipe</NuxtLink>
       </section>
 
-      <section v-if="fileTypes || pendingItems.length || groups.length" class="panel side-card" :class="{ side__wide: !fileTypes }">
+      <section v-if="fileTypes || groups.length" class="panel side-card" :class="{ side__wide: !fileTypes }">
         <h2 class="panel__title">Actions</h2>
-        <AdminActionButton v-if="pendingItems.length" variant="dark" class="side__wide" :icon="Maximize2" @click="openId = pendingItems[0]!.id">
-          Corriger en grand
-        </AdminActionButton>
         <AdminActionButton v-if="groups.length" class="side__wide" :icon="Copy" :count="groups.length" @click="compareWithTwin(groups[0]![0]!)">{{ duplicatesLabel }}</AdminActionButton>
         <template v-if="fileTypes">
           <AdminActionButton :icon="Plus" :loading="adding" @click="addInput?.click()">

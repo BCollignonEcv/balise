@@ -59,6 +59,7 @@ const SUBMIT_ERRORS: Record<string, string> = {
   session_closed: 'La session de cette mission est terminée : ta réponse n’a pas été prise en compte.',
   max_reached: 'Cette mission a déjà atteint son nombre maximum de validations (ou une réponse est déjà en attente).',
   too_many_files: 'Ton équipe a déjà envoyé le nombre maximum de photos pour cette mission. Un coéquipier vient peut-être d’en ajouter.',
+  no_attempts_left: 'Ton équipe a utilisé tous ses essais pour cette mission.',
   duplicate_file: 'Ce fichier a déjà été envoyé par ton équipe pour cette mission.',
   already_reviewed: 'Trop tard : l’organisateur vient de corriger cet envoi.',
   item_not_found: 'Cet envoi n’existe plus.',

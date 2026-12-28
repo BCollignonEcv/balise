@@ -7,7 +7,7 @@ const route = useRoute()
 const gameId = route.params.id as string
 const base = `/admin/parties/${gameId}`
 
-const { game, teams, missions, submissions, loading, error, pendingCount, scoreOf } = useAdminReview(gameId)
+const { game, teams, missions, submissions, loading, error, missionById, pendingCount, scoreOf } = useAdminReview(gameId)
 
 useHead(() => ({ title: `${game.value?.name ?? 'Partie'} · Admin Balise` }))
 
@@ -25,13 +25,18 @@ async function copyLink() {
 /* ---- Classement ---- */
 const ranking = computed(() => {
   const rows = teams.value
-    .map(team => ({ team, total: scoreOf(team.id).total, pending: pendingCount(team.id) }))
+    .map(team => ({
+      team,
+      total: scoreOf(team.id).total,
+      waiting: submissions.value.reduce((sum, s) => sum + (s.team_id === team.id ? pendingPoints(s, missionById.value.get(s.mission_id)) : 0), 0),
+    }))
     .sort((a, b) => b.total - a.total)
-  const best = Math.max(1, rows[0]?.total ?? 0)
+  const best = Math.max(1, ...rows.map(r => r.total + r.waiting))
   return rows.map(row => ({
     ...row,
     rank: rows.findIndex(r => r.total === row.total) + 1, // ex æquo : même rang
     width: `${Math.max(0, (row.total / best) * 100)}%`,
+    waitingWidth: `${(row.waiting / best) * 100}%`,
   }))
 })
 
@@ -60,6 +65,44 @@ function teamLink(teamId: string) {
   return { path, query: { ...query, equipe: teamId } }
 }
 
+/* ---- Points à vérifier avant (et pendant) la partie ---- */
+const { state } = useAdminGame()
+const players = ref<{ team_id: string | null }[]>([])
+const supabase = useAdminSupabase()
+onMounted(async () => {
+  const { data } = await supabase.from('participants').select('team_id').eq('game_id', gameId)
+  players.value = data ?? []
+})
+
+const alerts = computed(() => {
+  if (!game.value || gameState(game.value, Date.now()) === 'finished') return []
+  const list: { text: string; to: string }[] = []
+  const { status, starts_at } = game.value
+  // À la veille du départ, l'oubli à éviter
+  if (status === 'draft' && starts_at && new Date(starts_at).getTime() - Date.now() < 24 * 60 * 60_000) {
+    const past = new Date(starts_at).getTime() < Date.now()
+    list.push({ text: `La partie ${past ? 'devait commencer' : 'commence'} ${formatDateTime(starts_at)}, mais elle n’est pas ouverte aux joueurs.`, to: `${base}/reglages` })
+  }
+  const bare = missions.value.filter(m => !m.image_path)
+  if (bare.length === 1) list.push({ text: `« ${bare[0]!.title} » n’a pas d’image.`, to: `${base}/missions/${bare[0]!.id}` })
+  else if (bare.length) list.push({ text: `${bare.length} missions n’ont pas d’image.`, to: `${base}/missions` })
+
+  if (players.value.length) {
+    const sizes = teams.value.map(team => ({ team, size: players.value.filter(p => p.team_id === team.id).length }))
+    for (const { team, size } of sizes) {
+      const others = sizes.filter(s => s.team !== team)
+      const average = others.reduce((sum, s) => sum + s.size, 0) / Math.max(1, others.length)
+      if (!size) list.push({ text: `${team.name} n’a aucun joueur.`, to: `${base}/equipes` })
+      else if (average - size >= 2 && size <= average * 0.6) {
+        list.push({ text: `${team.name} n’a ${size > 1 ? `que ${size} joueurs` : 'qu’un joueur'}, les autres environ ${Math.round(average)}.`, to: `${base}/equipes` })
+      }
+    }
+    const alone = players.value.filter(p => !p.team_id).length
+    if (alone) list.push({ text: `${alone} joueur${alone > 1 ? 's' : ''} sans équipe.`, to: `${base}/equipes` })
+  }
+  return list
+})
+
 const answers = (n: number) => `${n} envoi${n > 1 ? 's' : ''}`
 </script>
 
@@ -73,7 +116,7 @@ const answers = (n: number) => `${n} envoi${n > 1 ? 's' : ''}`
         <div class="head__text">
           <h1 class="head__title">{{ game.name }}</h1>
           <p class="head__meta">
-            <AdminGameStatusPill :status="game.status" :archived="!!game.archived_at" />
+            <AdminGameStatusPill :game="game" />
             <span>Fin des réponses {{ formatDateTime(game.deadline_at) }}</span>
           </p>
         </div>
@@ -81,16 +124,17 @@ const answers = (n: number) => `${n} envoi${n > 1 ? 's' : ''}`
 
       <p v-if="error" class="form-error" role="alert">{{ error }}</p>
       <p v-if="game.status === 'draft'" class="draft">
-        La partie est en brouillon : les joueurs ne peuvent pas encore la rejoindre.
-        <NuxtLink :to="`${base}/reglages`">Changer le statut</NuxtLink>
+        La partie est en préparation : les joueurs ne peuvent pas encore la rejoindre.
+        <NuxtLink :to="`${base}/reglages`">L’ouvrir aux joueurs</NuxtLink>
       </p>
 
       <div class="split">
       <div class="split__main cards">
+        <AdminGameTimeline v-if="missions.length" class="cards__wide" :game="game" :sessions="state.sessions" :missions="missions" :submissions="submissions" />
         <section class="panel">
           <div class="panel__head">
             <h2 class="panel__title">Classement</h2>
-            <span class="muted">Points validés</span>
+            <span class="muted">Points validés, <span class="waiting">en attente</span></span>
           </div>
           <p v-if="!teams.length" class="muted">
             Aucune équipe pour l’instant. <NuxtLink :to="`${base}/equipes`">Créer les équipes</NuxtLink>
@@ -101,10 +145,10 @@ const answers = (n: number) => `${n} envoi${n > 1 ? 's' : ''}`
                 <span class="row__rank">{{ row.rank }}</span>
                 <AdminTeamDot :color="row.team.color" />
                 <span class="row__name">{{ row.team.name }}</span>
-                <span class="row__bar" aria-hidden="true"><span :style="{ width: row.width }" /></span>
+                <span class="row__bar" aria-hidden="true"><span :style="{ width: row.width }" /><span class="row__waiting" :style="{ width: row.waitingWidth }" /></span>
                 <strong class="row__points">{{ row.total }}<span class="visually-hidden"> points</span></strong>
                 <span class="row__pending">
-                  <template v-if="row.pending">{{ row.pending }} à corriger</template>
+                  <template v-if="row.waiting">+{{ row.waiting }}<span class="visually-hidden"> points en attente</span></template>
                 </span>
               </NuxtLink>
             </li>
@@ -140,6 +184,12 @@ const answers = (n: number) => `${n} envoi${n > 1 ? 's' : ''}`
           <p class="muted">Code de la partie : <strong class="code">{{ game.code }}</strong></p>
           <AdminActionButton :icon="copied ? Check : Copy" @click="copyLink">{{ copied ? 'Lien copié' : 'Copier le lien' }}</AdminActionButton>
           <p v-if="copyFailed" role="status">Copie impossible : sélectionne le lien ci-dessus.</p>
+        </section>
+        <section v-if="alerts.length" class="panel side-card">
+          <h2 class="panel__title">Points à vérifier</h2>
+          <ul class="alerts">
+            <li v-for="a in alerts" :key="a.text"><NuxtLink :to="a.to">{{ a.text }}</NuxtLink></li>
+          </ul>
         </section>
       </aside>
       </div>
@@ -219,6 +269,10 @@ const answers = (n: number) => `${n} envoi${n > 1 ? 's' : ''}`
   .page .cards.split__main {
     grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
   }
+
+  .cards__wide {
+    grid-column: 1 / -1;
+  }
 }
 
 .panel {
@@ -290,6 +344,31 @@ const answers = (n: number) => `${n} envoi${n > 1 ? 's' : ''}`
   background: var(--color-text);
 }
 
+.row__bar {
+  display: flex;
+}
+
+.row__bar .row__waiting {
+  border-radius: 0 4px 4px 0;
+  background: var(--admin-todo);
+}
+
+.waiting {
+  color: var(--admin-todo-text);
+}
+
+.alerts {
+  display: grid;
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.alerts a {
+  color: var(--color-text);
+}
+
 .row__points {
   flex: none;
   min-width: 44px;
@@ -299,9 +378,8 @@ const answers = (n: number) => `${n} envoi${n > 1 ? 's' : ''}`
 
 .row__pending {
   flex: none;
-  width: 92px;
+  width: 54px;
   color: var(--admin-todo-text);
-  font-size: 0.875rem;
   text-align: right;
 }
 
