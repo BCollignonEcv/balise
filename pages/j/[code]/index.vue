@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ChevronRight, Compass, Lock, Search } from '@lucide/vue'
+import { ChevronRight, Lock, Search } from '@lucide/vue'
 import type { JoinParticipant } from '~/types/database'
 
 const { state, game, participants, claim, load, setNotice } = usePlayerSession()
@@ -17,6 +17,8 @@ const headerImageUrl = computed(() => game.value?.theme?.headerImageUrl ?? null)
 
 /* ---- Confirmation du choix ---- */
 const selected = ref<JoinParticipant | null>(null)
+/** À part, pour que le nom reste affiché pendant que la feuille se referme. */
+const confirming = ref(false)
 const claiming = ref(false)
 const claimError = ref<string | null>(null)
 
@@ -24,6 +26,7 @@ function pick(p: JoinParticipant) {
   claimError.value = null
   setNotice(null)
   selected.value = p
+  confirming.value = true
 }
 
 async function confirm() {
@@ -32,12 +35,11 @@ async function confirm() {
   claimError.value = null
   try {
     await claim(selected.value.id, { takeOver: selected.value.taken })
-    // La page parente redirige vers les missions dès que « me » est connu.
+    // La page parente redirige vers les missions dès que « me » est connu : le bouton
+    // reste sur « Connexion… » jusqu'à ce que la page suivante soit là.
   }
   catch (e) {
     claimError.value = (e as Error).message
-  }
-  finally {
     claiming.value = false
   }
 }
@@ -45,8 +47,10 @@ async function confirm() {
 /* La liste des noms pris évolue pendant que les autres rejoignent : rafraîchissement léger. */
 let timer: ReturnType<typeof setInterval> | undefined
 onMounted(() => {
+  // La page des missions est chargée d'avance : le passage est immédiat une fois le nom choisi.
+  preloadRouteComponents(`/j/${state.value.code}/missions`).catch(() => {})
   timer = setInterval(() => {
-    if (state.value.code && !selected.value) load(state.value.code, { silent: true })
+    if (state.value.code && !confirming.value) load(state.value.code, { silent: true })
   }, 15000)
 })
 onBeforeUnmount(() => clearInterval(timer))
@@ -57,10 +61,8 @@ const initial = (name: string) => name.trim().charAt(0).toUpperCase()
 <template>
   <main v-if="game" class="join">
     <header class="join__top">
-      <div class="join__logo" :class="{ 'join__logo--image': logoUrl }">
-        <img v-if="logoUrl" :src="logoUrl" alt="">
-        <Compass v-else :size="26" aria-hidden="true" />
-      </div>
+      <img v-if="logoUrl" class="join__logo" :src="logoUrl" alt="">
+      <span v-else class="join__brand"><span class="join__dot" aria-hidden="true" /> Balise</span>
       <span class="join__code">Code {{ game.code }}</span>
     </header>
 
@@ -83,7 +85,7 @@ const initial = (name: string) => name.trim().charAt(0).toUpperCase()
       <li v-for="p in filtered" :key="p.id">
         <button
           type="button"
-          class="person"
+          class="person press"
           :class="{ 'person--taken': p.taken }"
           :aria-label="p.taken ? `${p.name}, équipe ${p.team_name}, déjà pris : reprendre ce nom` : `Je suis ${p.name}, équipe ${p.team_name}`"
           @click="pick(p)"
@@ -100,31 +102,27 @@ const initial = (name: string) => name.trim().charAt(0).toUpperCase()
     </ul>
 
     <p v-if="!participants.length" class="join__empty">Aucun participant n’a encore été inscrit dans cette partie.</p>
-    <p v-else-if="!filtered.length" class="join__empty">Aucun nom ne correspond à « {{ query }} ».</p>
+    <p v-else-if="!filtered.length" class="join__empty" role="status">Aucun nom ne correspond. Vérifie l’orthographe, ou demande à l’organisateur.</p>
 
     <p class="join__footer">Ton nom est déjà pris ? Appuie dessus pour le reprendre sur cet appareil.</p>
 
     <!-- Confirmation -->
-    <Transition name="sheet">
-      <div v-if="selected" class="sheet-backdrop" @click.self="selected = null">
-        <div class="sheet" role="dialog" aria-modal="true" aria-labelledby="sheet-title">
-          <span class="person__avatar person__avatar--lg" :style="{ background: selected.team_color }">{{ initial(selected.name) }}</span>
-          <h2 id="sheet-title" class="sheet__title">Tu es bien {{ selected.name }} ?</h2>
-          <p v-if="selected.taken" class="sheet__text">
-            Équipe <strong>{{ selected.team_name }}</strong>. Ce nom est déjà utilisé sur un autre appareil,
-            qui sera déconnecté. Les réponses de ton équipe sont conservées.
-          </p>
-          <p v-else class="sheet__text">
-            Équipe <strong>{{ selected.team_name }}</strong>. Ce nom sera réservé à ce téléphone pour toute la partie.
-          </p>
-          <p v-if="claimError" class="form-error" role="alert">{{ claimError }}</p>
+    <PlayerDialog :open="confirming" :label="`Tu es bien ${selected?.name} ?`" :hint="selected ? selected.team_name : ''" @close="confirming = false">
+      <template v-if="selected">
+        <p>
+          {{ selected.taken
+            ? 'Ce nom est déjà utilisé sur un autre appareil, qui sera déconnecté. Les réponses de ton équipe sont conservées.'
+            : 'Ce nom sera réservé à ce téléphone pour toute la partie.' }}
+        </p>
+        <p v-if="claimError" class="form-error" role="alert">{{ claimError }}</p>
+        <div class="join__confirm">
           <AppButton size="lg" block :loading="claiming" @click="confirm">
             {{ claiming ? 'Connexion…' : selected.taken ? 'Oui, reprendre mon nom' : 'Oui, c’est moi' }}
           </AppButton>
-          <AppButton variant="outline" size="lg" block :disabled="claiming" @click="selected = null">Annuler</AppButton>
+          <AppButton variant="outline" block :disabled="claiming" @click="confirming = false">Annuler</AppButton>
         </div>
-      </div>
-    </Transition>
+      </template>
+    </PlayerDialog>
   </main>
 </template>
 
@@ -132,120 +130,118 @@ const initial = (name: string) => name.trim().charAt(0).toUpperCase()
 .join {
   display: flex;
   flex-direction: column;
-  max-width: 560px;
+  gap: 16px;
+  max-width: 600px;
   margin: 0 auto;
-  padding: var(--space-5) var(--space-5) var(--space-8);
+  padding: calc(20px + env(safe-area-inset-top, 0px)) 20px 28px;
 }
 
 .join__top {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: var(--space-3);
+  gap: 12px;
 }
 
 .join__logo {
-  display: grid;
-  place-items: center;
-  width: 48px;
-  height: 48px;
-  overflow: hidden;
-  border-radius: var(--radius-pill);
-  background: var(--color-primary);
-  color: var(--color-on-primary);
-}
-
-.join__logo--image {
   width: auto;
   max-width: 160px;
-  border-radius: 0;
-  background: none;
-}
-
-.join__logo img {
-  height: 100%;
+  height: 48px;
   object-fit: contain;
 }
 
+.join__brand {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  font-family: var(--font-heading);
+  font-size: 1.5rem;
+  font-weight: 500;
+  letter-spacing: -.015em;
+}
+
+.join__dot {
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: var(--color-secondary);
+}
+
 .join__code {
-  padding: var(--space-2) var(--space-4);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-pill);
+  padding: 9px 16px;
+  border-radius: 20px;
   background: var(--color-surface);
-  font-weight: 700;
+  box-shadow: 0 1px 2px rgba(40, 36, 30, .14), 0 3px 7px -3px rgba(40, 36, 30, .20);
+  font-size: 0.9375rem;
+  font-weight: 600;
 }
 
 .join__header-image {
   width: 100%;
   aspect-ratio: 3 / 1;
-  margin-top: var(--space-5);
   border-radius: var(--card-radius);
   object-fit: cover;
 }
 
 .join__title {
-  margin-top: var(--space-6);
-  font-size: clamp(2rem, 9vw, 2.75rem);
-  font-weight: 800;
+  margin-top: 8px;
+  overflow-wrap: anywhere;
+  font-size: 2.25rem;
+  line-height: 1.05;
 }
 
 .join__lead {
-  margin-top: var(--space-2);
+  margin-top: -10px;
   color: var(--color-text-muted);
-  font-size: 1.125rem;
+  font-size: 1.0625rem;
 }
 
 .join__notice {
-  margin-top: var(--space-4);
-  padding: var(--space-3) var(--space-4);
-  border-radius: var(--radius-md);
+  padding: 13px 16px;
+  border-radius: 16px;
   background: var(--status-pending-bg);
-  color: var(--status-pending-fg);
   font-weight: 600;
 }
 
-.join__browser {
-  margin-top: var(--space-4);
-}
-
 .join__search-label {
-  margin-top: var(--space-6);
+  margin-bottom: -8px;
   font-weight: 600;
 }
 
 .join__search {
   display: flex;
   align-items: center;
-  gap: var(--space-3);
-  margin-top: var(--space-2);
-  padding: 0 var(--space-4);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-lg);
-  background: var(--color-surface);
-  color: var(--color-text-muted);
+  gap: 12px;
+  height: 54px;
+  padding: 0 16px;
+  border: 1px solid var(--control-line);
+  border-radius: 17px;
+  background: #FFFFFF;
+  box-shadow: inset 0 1px 2px rgba(40, 36, 30, .10);
+  color: #55524C;
 }
 
 .join__search input {
   flex: 1;
   min-width: 0;
-  min-height: 56px;
+  height: 100%;
   border: none;
   outline: none;
   background: none;
-  color: var(--color-text);
+  color: #1C1B19;
   font-size: 1.0625rem;
 }
 
 .join__search:focus-within {
-  outline: 2px solid var(--color-secondary);
-  outline-offset: 1px;
+  outline: 3px solid var(--color-secondary);
+  outline-offset: 2px;
 }
 
 .join__list {
   display: flex;
   flex-direction: column;
-  gap: var(--space-3);
-  margin: var(--space-5) 0 0;
+  gap: 10px;
+  margin: 0;
   padding: 0;
   list-style: none;
 }
@@ -253,23 +249,21 @@ const initial = (name: string) => name.trim().charAt(0).toUpperCase()
 .person {
   display: flex;
   align-items: center;
-  gap: var(--space-4);
+  gap: 16px;
   width: 100%;
-  padding: var(--space-3) var(--space-4);
-  border: 1px solid var(--color-border);
+  min-height: 70px;
+  padding: 12px 16px;
+  border: var(--card-border-width) solid var(--card-border-color);
   border-radius: var(--card-radius);
   background: var(--color-surface);
+  box-shadow: var(--card-shadow);
   color: var(--color-text);
   text-align: left;
 }
 
-.person:active {
-  transform: scale(0.99);
-}
-
 .person--taken {
-  border-style: dashed;
-  background: var(--color-muted-surface);
+  background: var(--well-soft);
+  box-shadow: inset 0 1px 2px rgba(40, 36, 30, .12);
   color: var(--color-text-muted);
 }
 
@@ -280,9 +274,9 @@ const initial = (name: string) => name.trim().charAt(0).toUpperCase()
   width: 44px;
   height: 44px;
   border-radius: 50%;
-  background: var(--color-border);
-  color: var(--color-on-secondary);
-  font-size: 1.125rem;
+  background: var(--well);
+  color: #FFFFFF;
+  font-size: 1.0625rem;
   font-weight: 700;
 }
 
@@ -290,22 +284,18 @@ const initial = (name: string) => name.trim().charAt(0).toUpperCase()
   color: var(--color-text-muted);
 }
 
-.person__avatar--lg {
-  width: 64px;
-  height: 64px;
-  font-size: 1.5rem;
-}
-
 .person__text {
   display: flex;
   flex: 1;
   flex-direction: column;
   min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 .person__name {
   font-size: 1.125rem;
   font-weight: 600;
+  line-height: 1.25;
 }
 
 .person--taken .person__name {
@@ -320,75 +310,20 @@ const initial = (name: string) => name.trim().charAt(0).toUpperCase()
 .person__taken {
   display: inline-flex;
   align-items: center;
-  gap: var(--space-1);
+  gap: 6px;
   font-size: 0.9375rem;
   font-weight: 600;
   white-space: nowrap;
 }
 
-.join__empty {
-  margin-top: var(--space-5);
-  color: var(--color-text-muted);
-  text-align: center;
-}
-
+.join__empty,
 .join__footer {
-  margin-top: var(--space-6);
   color: var(--color-text-muted);
-  text-align: center;
 }
 
-/* ---- Feuille de confirmation ---- */
-.sheet-backdrop {
-  position: fixed;
-  inset: 0;
-  z-index: 50;
-  display: flex;
-  align-items: flex-end;
-  justify-content: center;
-  background: color-mix(in srgb, var(--color-text) 45%, transparent);
-}
-
-.sheet {
+.join__confirm {
   display: flex;
   flex-direction: column;
-  align-items: center;
-  gap: var(--space-3);
-  width: 100%;
-  max-width: 560px;
-  padding: var(--space-6) var(--space-5) calc(var(--space-6) + env(safe-area-inset-bottom, 0px));
-  border-radius: var(--card-radius) var(--card-radius) 0 0;
-  background: var(--color-bg);
-  text-align: center;
-}
-
-.sheet__title {
-  font-size: 1.625rem;
-  font-weight: 800;
-}
-
-.sheet__text {
-  margin-bottom: var(--space-2);
-  color: var(--color-text-muted);
-}
-
-.sheet-enter-active,
-.sheet-leave-active {
-  transition: opacity 0.2s;
-}
-
-.sheet-enter-active .sheet,
-.sheet-leave-active .sheet {
-  transition: transform 0.2s;
-}
-
-.sheet-enter-from,
-.sheet-leave-to {
-  opacity: 0;
-}
-
-.sheet-enter-from .sheet,
-.sheet-leave-to .sheet {
-  transform: translateY(100%);
+  gap: 10px;
 }
 </style>

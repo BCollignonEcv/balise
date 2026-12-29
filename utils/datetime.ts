@@ -45,6 +45,13 @@ export function formatDeadline(iso: string, nowMs: number): string {
   return sameDay ? formatTime(d) : `${dayFormat.format(d)} à ${formatTime(d)}`
 }
 
+/** Pour les joueurs : « 20h30 » aujourd'hui, sinon « samedi 12 octobre à 20h30 ». */
+export function formatHour(date: number | string, nowMs: number): string {
+  const d = new Date(date)
+  const hour = formatTime(d).replace(':', 'h')
+  return new Date(nowMs).toDateString() === d.toDateString() ? hour : `${dayFormat.format(d)} à ${hour}`
+}
+
 /** Durée restante lisible : « 2 j 3 h », « 1 h 42 min », « 12 min 05 s ». */
 export function formatCountdown(ms: number): string {
   const total = Math.max(0, Math.floor(ms / 1000))

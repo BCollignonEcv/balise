@@ -92,6 +92,43 @@ const groups = computed(() => {
   return [...list, { key: 'none', team: null, members: membersOf(null) }]
 })
 
+/* ---- Cartes empilées sans trou : chacune se colle sous celle du dessus, sans changer de colonne ---- */
+const deck = ref<HTMLElement | null>(null)
+
+function pack() {
+  if (!deck.value) return
+  const cards = [...deck.value.children] as HTMLElement[]
+  // Sans leurs anciennes places, qui fausseraient le nombre de colonnes quand la fenêtre rétrécit
+  for (const card of cards) card.style.gridColumn = ''
+  const style = getComputedStyle(deck.value)
+  const columns = style.gridTemplateColumns.split(' ').length
+  const gap = Number.parseFloat(style.columnGap) || 0
+  const heights = cards.map(card => card.getBoundingClientRect().height)
+  cards.forEach((card, i) => {
+    card.style.gridColumn = `${i % columns + 1}`
+    // Une ligne de grille = 1 px ; la dernière carte d'une colonne n'a pas d'espace dessous
+    card.style.gridRow = `span ${Math.ceil(heights[i]! + (i + columns < cards.length ? gap : 0))}`
+  })
+}
+
+// Données : rangé avant l'affichage. Fenêtre redimensionnée, nom sur deux lignes : à l'image suivante.
+let packing = 0
+const sizes = new ResizeObserver(() => {
+  cancelAnimationFrame(packing)
+  packing = requestAnimationFrame(pack)
+})
+watch([deck, groups, () => editing.value?.id], () => {
+  sizes.disconnect()
+  if (!deck.value) return
+  pack()
+  // Les cartes suffisent : leur largeur suit celle de la fenêtre
+  for (const card of deck.value.children) sizes.observe(card)
+}, { flush: 'post' })
+onBeforeUnmount(() => {
+  sizes.disconnect()
+  cancelAnimationFrame(packing)
+})
+
 /* ---- Changer d'équipe (souris, doigt ou clavier) ---- */
 /** Annonce pour les lecteurs d'écran. */
 const announcement = ref('')
@@ -159,7 +196,7 @@ const plural = (n: number, word: string) => `${n} ${word}${n > 1 ? 's' : ''}`
       <p class="visually-hidden" role="status">{{ announcement }}</p>
 
       <!-- Une carte par équipe -->
-      <div class="deck">
+      <div ref="deck" class="deck teams">
         <section v-for="group in groups" :key="group.key" class="panel">
           <div v-if="group.team && editing?.id === group.team.id" class="edit">
             <div class="field">
@@ -277,6 +314,13 @@ const plural = (n: number, word: string) => `${n} ${word}${n > 1 ? 's' : ''}`
   min-width: 0;
   padding: 16px 20px;
   background: var(--color-surface);
+}
+
+/* Lignes d'un pixel : la hauteur de chaque carte est donnée par pack() */
+.deck.teams {
+  grid-auto-flow: row dense;
+  grid-auto-rows: 1px;
+  row-gap: 0;
 }
 
 .panel__head {

@@ -21,7 +21,7 @@ export interface AdminMissionGroup<T> {
 }
 
 /**
- * Missions groupées comme dans le menu : une section par session, puis le fil rouge.
+ * Missions groupées comme dans le menu et chez les joueurs : le fil rouge, puis une section par session.
  * Sans session, une seule liste.
  */
 export function groupMissions<T extends { session_id: string | null }>(
@@ -30,12 +30,12 @@ export function groupMissions<T extends { session_id: string | null }>(
   if (!split) return [{ key: 'all', session: null, missions }]
   const known = new Set(sessions.map(s => s.id))
   return [
+    { key: 'all', session: null, missions: missions.filter(m => !m.session_id || !known.has(m.session_id)) },
     ...sessions.map(session => ({
       key: session.id,
       session,
       missions: missions.filter(m => m.session_id === session.id),
     })),
-    { key: 'all', session: null, missions: missions.filter(m => !m.session_id || !known.has(m.session_id)) },
   ]
 }
 

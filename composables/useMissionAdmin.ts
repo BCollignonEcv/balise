@@ -17,6 +17,8 @@ export interface MissionFormValues {
   bonus_points: number | null
   bonus_max: number | null
   max_attempts: number | null
+  answer_rule: Mission['answer_rule']
+  answer_format: Mission['answer_format']
   expected_answer: string | null
   accepted_answers: string[]
   tolerance: number | null
@@ -71,6 +73,11 @@ export function useMissionAdmin(gameId: string) {
   async function save(missionId: string | null, values: MissionFormValues, image: MissionImageChange): Promise<string> {
     const { expected_answer, accepted_answers, tolerance, target_lat, target_lng, radius_m, ...missionFields } = values
     const row: Partial<Mission> = { ...missionFields }
+    // Réglages par défaut : pas besoin des colonnes de la migration 0023.
+    if (missionId === null && values.answer_rule === 'any' && values.answer_format === 'text') {
+      delete row.answer_rule
+      delete row.answer_format
+    }
     if (image.file) row.image_path = await uploadImage(image.file)
     else if (image.remove) row.image_path = null
 

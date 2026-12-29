@@ -37,6 +37,8 @@ const percent = (minutes: number) => Math.min(100, Math.max(0, (minutes / total.
 const snap = (minutes: number) => Math.round(minutes / STEP) * STEP
 const clamp = (value: number, min: number, max: number) => Math.min(Math.max(value, min), Math.max(min, max))
 
+const valuesOf = (s: GameSession): SessionFormValues => ({ label: s.label, start_offset_min: s.start_offset_min, end_offset_min: s.end_offset_min })
+
 type Edge = 'move' | 'start' | 'end'
 
 function moved(edge: Edge, start: number, end: number, delta: number) {
@@ -160,6 +162,12 @@ const ticks = computed(() => [0, 1, 2, 3, 4].map((i) => {
       <span />
     </div>
 
+    <div class="row row--all">
+      <span class="row__name">Fil rouge</span>
+      <span class="all">Toute la partie</span>
+      <span />
+    </div>
+
     <div v-for="s in sessions" :key="s.id" class="row" role="group" :aria-label="s.label">
       <input class="input row__name" type="text" :value="s.label" aria-label="Nom de la session" @change="onRename($event, s)">
       <div class="track">
@@ -223,15 +231,13 @@ const ticks = computed(() => [0, 1, 2, 3, 4].map((i) => {
           <span>Fermeture</span>
           <input class="input" :type="long ? 'datetime-local' : 'time'" :value="inputValue(endOf(s))" @change="onTime($event, s, 'end')">
         </label>
+        <label v-if="s.show_name !== undefined" class="hours__show" title="Sinon, les équipes voient « Étape 1 », « Étape 2 »…">
+          <input type="checkbox" :checked="s.show_name" @change="emit('save', s, { ...valuesOf(s), show_name: ($event.target as HTMLInputElement).checked })">
+          <span>Montrer son nom avant l’ouverture</span>
+        </label>
         <button type="button" class="hours__delete" title="Supprimer la session" :aria-label="`Supprimer ${s.label}`" @click="emit('remove', s)"><Trash2 :size="18" aria-hidden="true" /></button>
         <p v-if="error" class="form-error hours__error" role="alert">{{ error }}</p>
       </div>
-    </div>
-
-    <div class="row row--all">
-      <span class="row__name">Fil rouge</span>
-      <span class="all">Toute la partie</span>
-      <span />
     </div>
   </div>
 </template>
@@ -407,6 +413,24 @@ const ticks = computed(() => [0, 1, 2, 3, 4].map((i) => {
   color: var(--color-text);
 }
 
+.hours__show {
+  display: flex;
+  grid-column: 1 / -1;
+  order: 1;
+  align-items: center;
+  gap: 10px;
+  min-height: 36px;
+  font-size: 0.9375rem;
+  cursor: pointer;
+}
+
+.hours__show input {
+  width: 20px;
+  height: 20px;
+  margin: 0;
+  accent-color: #1C1B19;
+}
+
 .hours__delete {
   display: grid;
   place-items: center;
@@ -425,11 +449,6 @@ const ticks = computed(() => [0, 1, 2, 3, 4].map((i) => {
 
 .hours__error {
   grid-column: 1 / -1;
-}
-
-.row--all {
-  padding-top: 10px;
-  border-top: 1px solid var(--color-border);
 }
 
 .row--all .row__name {

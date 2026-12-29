@@ -15,6 +15,8 @@ export interface DraftFile {
   /** Empreintes : copie exacte et ressemblance (voir utils/duplicates). */
   fileHash: string | null
   visualHash: string | null
+  /** Emplacement sur le serveur, fixé au premier essai : un envoi coupé reprend au même endroit. */
+  path?: string
 }
 
 export interface DraftPosition {
@@ -33,6 +35,9 @@ export interface SubmitInput {
   files: DraftFile[]
   /** Fichier enregistré sur le serveur : il peut quitter le formulaire. */
   onFileSent?: (id: string) => void
+  /** Octets envoyés pour la vidéo en cours. */
+  onBytes?: (sent: number, total: number) => void
+  signal?: AbortSignal
 }
 
 export interface SubmitResult {
@@ -71,6 +76,9 @@ const SUBMIT_ERRORS: Record<string, string> = {
   mission_not_found: 'Cette mission n’existe plus.',
 }
 
+/** Coupure de réseau : on peut réessayer tel quel. */
+export const isNetworkError = (message: string) => /failed to fetch|load failed|networkerror|network|Connexion perdue/i.test(message)
+
 function submitErrorMessage(error: unknown): string {
   const message = (error as { message?: string })?.message ?? ''
   const key = Object.keys(SUBMIT_ERRORS).find(k => message.includes(k))
@@ -79,7 +87,7 @@ function submitErrorMessage(error: unknown): string {
     return 'Envoi refusé par le serveur : la partie est peut-être terminée.'
   }
   if (/payload too large|413|exceeded the maximum/i.test(message)) return 'Fichier trop volumineux.'
-  if (/failed to fetch|network/i.test(message)) return 'Connexion perdue pendant l’envoi. Vérifie ton réseau et réessaie.'
+  if (isNetworkError(message)) return 'Connexion perdue pendant l’envoi. Vérifie ton réseau et réessaie.'
   return friendlyError(error, 'L’envoi a échoué. Réessaie.')
 }
 
@@ -94,11 +102,12 @@ export function useSubmitAnswer() {
       contentType: file.mime,
       upsert: false,
     })
-    if (error) throw error
+    // Déjà là : arrivé juste avant une coupure, à cet emplacement qui n'appartient qu'à lui.
+    if (error && !/already exists|duplicate/i.test(error.message)) throw error
   }
 
   /** Envoi reprenable (TUS) : par morceaux, avec progression, reprise si le réseau coupe. */
-  async function uploadVideo(path: string, file: DraftFile, onProgress: (percent: number) => void) {
+  async function uploadVideo(path: string, file: DraftFile, onProgress: (sent: number, total: number) => void, signal?: AbortSignal) {
     const { data } = await supabase.auth.getSession()
     const token = data.session?.access_token
     if (!token) throw new Error('not_authenticated')
@@ -118,28 +127,36 @@ export function useSubmitAnswer() {
         },
         // Taille de morceau imposée par Supabase
         chunkSize: 6 * 1024 * 1024,
-        onProgress: (sent, total) => onProgress(total ? Math.round((sent / total) * 100) : 0),
+        onProgress,
         onSuccess: () => resolve(),
         onError: (err) => {
           const status = (err as tus.DetailedError).originalResponse?.getStatus()
+          if (status === 409) return resolve()
           reject(new Error(status === 413 ? 'Payload too large' : status === 403 ? '403' : err.message))
         },
       })
-      upload.findPreviousUploads().then((previous) => {
-        if (previous[0]) upload.resumeFromPreviousUpload(previous[0])
-        upload.start()
+      signal?.addEventListener('abort', () => {
+        upload.abort(true).catch(() => {})
+        reject(new Error('aborted'))
+      })
+      upload.findPreviousUploads().then((all) => {
+        // Seulement un envoi vers ce même emplacement : c'est lui qui sera enregistré ensuite.
+        const previous = all.find(u => u.metadata?.objectName === path)
+        if (previous) upload.resumeFromPreviousUpload(previous)
+        if (!signal?.aborted) upload.start()
       })
     })
   }
 
   async function uploadFile(input: SubmitInput, file: DraftFile, step: string) {
     const ext = file.kind === 'photo' ? extensionFor(file.mime) : videoExtension(file.mime, file.name)
-    const path = `games/${input.gameId}/teams/${input.teamId}/${input.mission.id}/${randomId()}.${ext}`
+    const path = file.path ??= `games/${input.gameId}/teams/${input.teamId}/${input.mission.id}/${randomId()}.${ext}`
     if (file.kind === 'video') {
       progress.value = { label: `Envoi de la vidéo${step}…`, percent: 0 }
-      await uploadVideo(path, file, (percent) => {
-        progress.value = { label: `Envoi de la vidéo${step}…`, percent }
-      })
+      await uploadVideo(path, file, (sent, total) => {
+        progress.value = { label: `Envoi de la vidéo${step}…`, percent: total ? Math.round((sent / total) * 100) : 0 }
+        input.onBytes?.(sent, total)
+      }, input.signal)
     }
     else {
       progress.value = { label: `Envoi de la photo${step}…`, percent: null }

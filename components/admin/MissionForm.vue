@@ -33,6 +33,8 @@ const form = reactive({
   notes: m?.notes ?? '',
   basePoints: m?.base_points ?? 50,
   answerTypes: [...(m?.answer_types ?? ['photo'])] as AnswerType[],
+  answerRule: m?.answer_rule ?? 'any',
+  answerFormat: m?.answer_format ?? 'text',
   validationMode: (m?.validation_mode ?? 'manual') as ValidationMode,
   repeatable: (m?.max_validations ?? 1) > 1,
   maxValidations: Math.max(2, m?.max_validations ?? 5),
@@ -50,6 +52,15 @@ const form = reactive({
   maxAttempts: m?.max_attempts ?? 3,
   coordinates: s?.target_lat != null && s?.target_lng != null ? `${s.target_lat}, ${s.target_lng}` : '',
   radius: s?.radius_m ?? 50,
+})
+
+// Déplacée depuis le menu pendant qu'on la rédige : la session choisie suit.
+const { state: menu } = useAdminGame()
+const placed = computed(() => menu.value.missions.find(x => x.id === m?.id))
+watch(() => placed.value?.session_id, (now, before) => {
+  if (!placed.value || before === undefined) return
+  form.sessionId = now ?? ''
+  form.isKey = placed.value.is_key
 })
 
 /* ---- Image ---- */
@@ -95,13 +106,16 @@ const hasType = (t: AnswerType) => form.answerTypes.includes(t)
 const typesHint = computed(() => {
   const labels = sortAnswerTypes(form.answerTypes).map(t => ANSWER_TYPE_LABELS[t].toLowerCase())
   if (labels.length < 2) return 'Coche plusieurs types pour laisser le choix à l’équipe.'
-  return `L’équipe envoie au moins une réponse parmi : ${labels.join(', ')}.`
+  return null
 })
+
+const typeNames = (link: string) => sortAnswerTypes(form.answerTypes).map(t => TYPE_NAMES[t]).join(link)
+const TYPE_NAMES: Record<AnswerType, string> = { photo: 'une photo', video: 'une vidéo', text: 'un texte', gps: 'une position' }
 
 const validationHint = computed(() => {
   if (form.validationMode === 'manual') return ['La réponse reste en attente jusqu’à ta décision.']
   const hints: string[] = []
-  if (hasType('text')) hints.push(form.sessionId && form.isKey
+  if (hasType('text')) hints.push((form.sessionId && form.isKey) || (form.answerRule === 'all' && form.answerTypes.length > 1)
     ? 'Texte : validé s’il est juste, sans tenir compte des majuscules, accents, tirets et articles. Sinon refusé.'
     : 'Texte : validé s’il est juste, sans tenir compte des majuscules, accents, tirets et articles. Presque juste (une ou deux lettres d’écart), ou faux mais envoyé avec une photo : tu décides. Sinon refusé.')
   if (hasType('gps')) hints.push('Position : validée si elle est dans le rayon défini, sinon refusée.')
@@ -220,6 +234,7 @@ function submit() {
     if (!isInt(form.bonusMax, 1)) return fail('Le nombre maximum de bonus doit être d’au moins 1.')
   }
   if (needsExpectedText.value && !form.expectedAnswer.trim()) return fail('Indique la réponse attendue.')
+  if (needsExpectedText.value && form.answerFormat === 'number' && !isNumeric.value) return fail('La réponse attendue doit être un nombre, écrit en chiffres.')
   if (needsExpectedText.value && isNumeric.value && form.tolerance !== '' && !(form.tolerance >= 0)) return fail('La marge d’erreur doit être un nombre positif.')
   if (limitsAttempts.value && !isInt(form.maxAttempts, 1)) return fail('Le nombre d’essais doit être d’au moins 1.')
   if (needsTarget.value) {
@@ -245,6 +260,8 @@ function submit() {
       bonus_points: form.hasBonus ? form.bonusPoints : null,
       bonus_max: form.hasBonus ? form.bonusMax : null,
       max_attempts: limitsAttempts.value ? form.maxAttempts : null,
+      answer_rule: form.answerTypes.length > 1 ? form.answerRule : 'any',
+      answer_format: hasType('text') ? form.answerFormat : 'text',
       expected_answer: needsExpectedText.value ? form.expectedAnswer.trim() : null,
       accepted_answers: needsExpectedText.value ? acceptedList.value : [],
       tolerance: needsExpectedText.value && isNumeric.value && form.tolerance !== '' ? form.tolerance : null,
@@ -320,7 +337,41 @@ function submit() {
             {{ ANSWER_TYPE_LABELS[t.value] }}
           </label>
         </div>
-        <span class="field__hint">{{ typesHint }}</span>
+        <span v-if="typesHint" class="field__hint">{{ typesHint }}</span>
+      </fieldset>
+
+      <fieldset v-if="form.answerTypes.length > 1" class="field bare">
+        <legend class="field__label">L’équipe envoie</legend>
+        <div class="choice choice--2">
+          <label class="choice__option" :class="{ 'is-active': form.answerRule === 'any' }">
+            <input v-model="form.answerRule" class="visually-hidden" type="radio" name="rule" value="any">
+            Une réponse au choix
+          </label>
+          <label class="choice__option" :class="{ 'is-active': form.answerRule === 'all' }">
+            <input v-model="form.answerRule" class="visually-hidden" type="radio" name="rule" value="all">
+            Toutes les réponses
+          </label>
+        </div>
+        <span class="field__hint">
+          {{ form.answerRule === 'all'
+            ? `Il faut ${typeNames(' et ')}. Les points viennent quand chaque réponse est validée.`
+            : `L’équipe choisit : ${typeNames(' ou ')}.` }}
+        </span>
+      </fieldset>
+
+      <fieldset v-if="hasType('text')" class="field bare">
+        <legend class="field__label">Le texte à écrire est</legend>
+        <div class="choice choice--2">
+          <label class="choice__option" :class="{ 'is-active': form.answerFormat === 'text' }">
+            <input v-model="form.answerFormat" class="visually-hidden" type="radio" name="format" value="text">
+            Un mot ou un texte
+          </label>
+          <label class="choice__option" :class="{ 'is-active': form.answerFormat === 'number' }">
+            <input v-model="form.answerFormat" class="visually-hidden" type="radio" name="format" value="number">
+            Un nombre
+          </label>
+        </div>
+        <span v-if="form.answerFormat === 'number'" class="field__hint">Les joueurs auront le clavier à chiffres.</span>
       </fieldset>
 
       <fieldset class="field bare">
@@ -439,11 +490,11 @@ function submit() {
         :title="form.title || 'Titre de la mission'"
         :base-points="Number.isInteger(form.basePoints) ? form.basePoints : 0"
         :answer-types="form.answerTypes.length ? form.answerTypes : ['photo']"
-        status="todo"
         :image-url="imagePreview"
         :has-bonus="form.hasBonus"
-        :validated-count="0"
         :max-validations="form.repeatable ? form.maxValidations : 1"
+        :answer-rule="form.answerRule"
+        :answer-format="form.answerFormat"
       />
     </div>
     <p v-if="maxPoints" class="max">Maximum par équipe : <strong>{{ maxPoints.total }} pts</strong><span>{{ maxPoints.detail }}</span></p>
@@ -471,7 +522,7 @@ function submit() {
           </option>
         </select>
         <span class="field__hint">
-          Une mission rattachée à une session n’accepte des réponses que pendant celle-ci. Avant l’ouverture, les équipes voient seulement son titre.
+          Une mission rattachée à une session n’accepte des réponses que pendant celle-ci. Avant l’ouverture, les équipes ne voient ni son titre ni son contenu.
         </span>
       </div>
       <AppSwitch

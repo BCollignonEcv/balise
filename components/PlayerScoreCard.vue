@@ -1,69 +1,108 @@
 <script setup lang="ts">
-defineProps<{ score: TeamScore }>()
+import type { PlayerIdentity } from '~/types/database'
 
-const signed = (n: number) => (n > 0 ? `+${n}` : String(n))
+/** Carte noire en haut de la liste : équipe, rang, points validés, estimation et temps restant. */
+const props = defineProps<{ me: PlayerIdentity }>()
+
+const { game } = usePlayerSession()
+const { data } = usePlayerGameData()
+const { positionOf } = useLeaderboard()
+const { now, deadlineMs, startsAtMs, remainingMs, gameOver, notStarted, urgent } = useGameClock()
+
+const position = computed(() => positionOf(props.me.team_id))
+const score = computed(() => teamScore(data.value.missions, data.value.submissions, data.value.adjustments))
+const pending = computed(() => {
+  const missions = new Map(data.value.missions.map(m => [m.id, m]))
+  return data.value.submissions.reduce((sum, s) => sum + pendingPoints(s, missions.get(s.mission_id)), 0)
+})
+
+const at = (ms: number) => {
+  const hour = formatHour(ms, now.value)
+  return hour.includes(' à ') ? hour : `à ${hour}`
+}
 </script>
 
 <template>
-  <section class="score" aria-label="Score de l’équipe">
-    <div>
-      <p class="score__label">Score de l’équipe</p>
-      <p class="score__total">{{ score.total }} <span class="score__unit">pts</span></p>
+  <section v-if="game" class="score" aria-label="Score de l’équipe">
+    <div class="score__row">
+      <div>
+        <p class="score__team">
+          {{ me.team_name }}<template v-if="position">, {{ ordinal(position.rank) }} sur {{ position.total }}</template>
+        </p>
+        <p class="score__total">{{ score.total }} pts</p>
+      </div>
+      <p v-if="pending" class="score__pending">
+        + {{ pending }} en attente
+        <span class="score__estimate">{{ score.total + pending }} pts si tout est validé</span>
+      </p>
     </div>
-    <dl class="score__detail">
-      <div><dt>base</dt><dd>{{ score.base }}</dd></div>
-      <div><dt>bonus</dt><dd>{{ score.bonus }}</dd></div>
-      <div><dt>ajustement{{ Math.abs(score.adjustments) > 1 ? 's' : '' }}</dt><dd>{{ score.adjustments ? signed(score.adjustments) : 0 }}</dd></div>
-    </dl>
+    <p class="score__time" :class="{ 'is-urgent': urgent }" role="timer" aria-live="off">
+      <template v-if="gameOver">Partie terminée</template>
+      <template v-else-if="notStarted">Début du jeu {{ at(startsAtMs!) }}</template>
+      <template v-else>
+        <span>Fin des réponses {{ at(deadlineMs) }}</span>
+        <strong>{{ formatCountdown(remainingMs) }}</strong>
+      </template>
+    </p>
   </section>
 </template>
 
 <style scoped>
 .score {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-4);
-  padding: var(--space-4) var(--space-5);
-  border: 1px solid var(--color-border);
-  border-radius: var(--card-radius);
-  background: var(--color-surface);
+  overflow: hidden;
+  border-radius: 24px;
+  background: var(--color-text);
+  box-shadow: var(--shadow-dark);
+  color: var(--color-bg);
 }
 
-.score__label {
-  font-size: 0.9375rem;
+.score__row {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 16px 20px 14px;
+}
+
+.score__team {
+  opacity: .85;
 }
 
 .score__total {
-  color: var(--color-primary);
-  font-family: var(--font-heading);
-  font-size: 2.75rem;
-  font-weight: 800;
-  line-height: 1;
-  font-variant-numeric: tabular-nums;
+  font-size: 2.5rem;
+  font-weight: 700;
+  line-height: 1.05;
+  letter-spacing: -.03em;
+  white-space: nowrap;
 }
 
-.score__unit {
-  color: var(--color-text);
-  font-size: 1.25rem;
+.score__pending {
+  padding-bottom: 3px;
+  color: color-mix(in srgb, var(--color-secondary) 65%, #FFFFFF);
+  font-weight: 600;
+  text-align: right;
 }
 
-.score__detail {
+.score__estimate {
+  display: block;
+  color: var(--color-bg);
+  font-size: 0.8125rem;
+  font-weight: 400;
+  opacity: .85;
+}
+
+.score__time {
   display: flex;
-  flex-direction: column;
-  align-items: flex-end;
-  margin: 0;
-  color: var(--color-text-muted);
+  justify-content: space-between;
+  gap: 12px;
+  padding: 9px 20px 10px;
+  border-top: 1px solid color-mix(in srgb, var(--color-bg) 18%, transparent);
   font-size: 0.9375rem;
 }
 
-.score__detail div {
-  display: flex;
-  flex-direction: row-reverse;
-  gap: 0.3em;
-}
-
-.score__detail dd {
-  margin: 0;
+.score__time.is-urgent {
+  border-color: transparent;
+  background: var(--color-secondary);
+  color: var(--color-on-secondary);
 }
 </style>

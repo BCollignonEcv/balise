@@ -31,6 +31,10 @@ export interface Mission {
    * de la session ne s'ouvrent pour une équipe qu'une fois celle-ci validée.
    */
   is_key: boolean
+  /** Plusieurs types : une réponse au choix, ou une de chaque. */
+  answer_rule: 'any' | 'all'
+  /** Le texte attendu est-il un nombre ? Change le clavier et les libellés côté joueurs. */
+  answer_format: 'text' | 'number'
   created_at: string
   updated_at: string
 }
@@ -42,9 +46,12 @@ export type UpcomingMission = Pick<Mission, 'id' | 'session_id' | 'position' | '
 export interface GameSession {
   id: string
   game_id: string
+  /** Côté joueurs : vide tant que l'étape est cachée (voir get_player_sessions). */
   label: string
   start_offset_min: number
   end_offset_min: number
+  /** Les joueurs voient le nom dès le début, avant l'ouverture. */
+  show_name?: boolean
   created_at: string
 }
 

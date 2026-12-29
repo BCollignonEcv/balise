@@ -6,12 +6,13 @@
  */
 const props = withDefaults(defineProps<{
   accept: string
-  variant?: 'tile' | 'outline'
+  /** Gros bouton noir, bouton clair, carré d'à côté, ou ligne dans une liste. */
+  variant?: 'main' | 'light' | 'icon' | 'row'
   multiple?: boolean
   /** Ouvre directement l'appareil photo. */
   camera?: boolean
   disabled?: boolean
-}>(), { variant: 'tile' })
+}>(), { variant: 'main' })
 
 const emit = defineEmits<{
   open: []
@@ -58,7 +59,7 @@ onBeforeUnmount(() => document.removeEventListener('pointerdown', onPageTouched,
 </script>
 
 <template>
-  <label class="picker" :class="[`picker--${props.variant}`, { 'is-disabled': disabled }]">
+  <label class="picker press" :class="[`picker--${props.variant}`, { 'is-disabled': disabled }]">
     <slot />
     <input
       class="picker__input"
@@ -85,27 +86,45 @@ onBeforeUnmount(() => document.removeEventListener('pointerdown', onPageTouched,
   cursor: pointer;
 }
 
-.picker--tile {
-  flex-direction: column;
-  min-height: 120px;
-  padding: var(--space-4);
-  border: 2px dashed var(--color-primary);
-  border-radius: var(--card-radius);
-  background: var(--color-primary-soft);
-  color: var(--color-primary);
+.picker--main {
+  flex: 1;
+  min-height: 58px;
+  padding: 0 20px;
+  border-radius: 17px;
+  background: var(--color-primary);
+  box-shadow: var(--shadow-dark);
+  color: var(--color-on-primary);
   font-size: 1.0625rem;
-  font-weight: 700;
+  font-weight: 600;
   text-align: center;
 }
 
-.picker--outline {
-  min-height: var(--tap-min);
-  padding: 0 var(--space-5);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-md);
+.picker--icon {
+  flex: none;
+  width: 58px;
+  height: 58px;
+  border-radius: 17px;
   background: var(--color-surface);
-  color: var(--color-text);
+  box-shadow: var(--shadow-float);
+}
+
+.picker--light {
+  min-height: 52px;
+  padding: 0 20px;
+  border-radius: 16px;
+  background: var(--color-surface);
+  box-shadow: 0 1px 2px rgba(40, 36, 30, .14), 0 3px 7px -3px rgba(40, 36, 30, .20);
   font-weight: 600;
+}
+
+.picker--row {
+  justify-content: flex-start;
+  gap: 16px;
+  min-height: 70px;
+  padding: 12px 16px;
+  border-radius: var(--card-radius);
+  background: var(--color-surface);
+  box-shadow: var(--card-shadow);
 }
 
 .picker:focus-within {

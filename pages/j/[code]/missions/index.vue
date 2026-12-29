@@ -1,412 +1,329 @@
 <script setup lang="ts">
-import { LayoutGrid, List, X } from '@lucide/vue'
-import type { GameSession, Mission, UpcomingMission } from '~/types/database'
-import type { TeamSessionState } from '~/composables/usePlayerSessions'
+import { Lock, X } from '@lucide/vue'
+import type { GameSession } from '~/types/database'
 
 const { game, me } = usePlayerSession()
-
-/* Affichage grille ou liste : mémorisé sur ce téléphone (confort, sans garantie de stockage). */
-const LAYOUT_KEY = 'balise-missions-layout'
-const layout = ref<'grid' | 'list'>('grid')
-onMounted(() => {
-  try {
-    if (localStorage.getItem(LAYOUT_KEY) === 'list') layout.value = 'list'
-  }
-  catch { /* stockage indisponible (navigation privée…) */ }
-})
-function setLayout(value: 'grid' | 'list') {
-  layout.value = value
-  try {
-    localStorage.setItem(LAYOUT_KEY, value)
-  }
-  catch { /* idem */ }
-}
 const { data } = usePlayerGameData()
 const clock = useGameClock()
-const { gameOver, notStarted, now } = clock
-const { isSplit, sessionOf, keyOf, stateOf, windowOf } = usePlayerSessions(clock)
+const { gameOver, notStarted, now, deadlineMs, startsAtMs } = clock
+const { isSplit, sessionOf, keyOf, keyValidated, stateOf, windowOf, stepLabel, sessionName, numbers } = usePlayerSessions(clock)
 const sessionNotice = useSessionOpenedNotice()
 
-type Filter = 'all' | 'todo' | 'validated'
-// useState : le filtre est conservé en revenant d'une mission
-const filter = useState<Filter>('missions-filter', () => 'all')
-
-const cards = computed(() =>
-  data.value.missions.map((mission) => {
-    const session = sessionOf(mission)
-    // Session terminée : comme en fin de partie, la mission ne peut plus être réussie.
-    // La mission clé, elle, reste disponible pendant toute la partie.
-    const closed = !!session && !mission.is_key && stateOf(session) === 'closed'
-    return {
-      mission,
-      session,
-      closed,
-      progress: missionProgress(mission, data.value.submissions, gameOver.value || closed, data.value.teamSize),
-    }
-  }),
-)
-type Card = (typeof cards.value)[number]
-
-const counts = computed(() => ({
-  all: cards.value.length + upcomingCount.value,
-  todo: cards.value.filter(c => c.progress.status === 'todo').length,
-  validated: cards.value.filter(c => c.progress.status === 'validated').length,
+const cards = computed(() => data.value.missions.map((mission) => {
+  const session = sessionOf(mission)
+  // Étape terminée : la mission ne peut plus être réussie. La mission clé, elle, reste ouverte.
+  const closed = !!session && !mission.is_key && stateOf(session) === 'closed'
+  const progress = missionProgress(mission, data.value.submissions, gameOver.value || closed, data.value.teamSize)
+  const done = closed || progress.status === 'refused'
+    || (mission.max_validations > 1 ? !progress.open.length : progress.status !== 'todo' && !progress.missing.length)
+  return { mission, session, closed, progress, done, number: numbers.value.get(mission.id)! }
 }))
 
-const visible = computed(() =>
-  filter.value === 'all' ? cards.value : cards.value.filter(c => c.progress.status === filter.value),
-)
-
-/* ---- Partie splitée : sections par session ---- */
-interface Section {
-  key: string
-  title: string
-  subtitle: string
-  tone: TeamSessionState | 'all'
-  cards: Card[]
-  upcoming: UpcomingMission[]
+/* ---- Onglets : « Fil rouge », puis « Étape 1 », « Étape 2 »… ---- */
+interface Step {
+  id: string
+  label: string
+  session: GameSession | null
+  locked: boolean
 }
 
-const timeLabel = (ms: number) => formatDeadline(new Date(ms).toISOString(), now.value)
-
-function sessionSection(session: GameSession): Section {
-  const state = stateOf(session)
-  const w = windowOf(session)
-  const key = keyOf(session)
-  let subtitle: string
-  if (state === 'open') subtitle = `En cours · jusqu’à ${timeLabel(w!.closesAt)}`
-  else if (state === 'locked') subtitle = `Réussis la mission clé « ${key!.title} » pour la débloquer · jusqu’à ${timeLabel(w!.closesAt)}`
-  else if (state === 'upcoming') {
-    subtitle = w ? `Ouvre ${timeLabel(w.opensAt).includes(' à ') ? 'le ' : 'à '}${timeLabel(w.opensAt)}` : 'À venir'
-    if (key && !data.value.submissions.some(s => s.mission_id === key.id && validationsOf(s) > 0)) {
-      subtitle += ' · mission clé à réussir dès maintenant'
-    }
-  }
-  else subtitle = `Terminée${w ? ` depuis ${timeLabel(w.closesAt)}` : ''}`
-  return {
-    key: session.id,
-    title: session.label,
-    subtitle,
-    tone: state,
-    // La mission clé en tête de sa session
-    cards: visible.value
-      .filter(c => c.session?.id === session.id)
-      .sort((a, b) => Number(b.mission.is_key) - Number(a.mission.is_key)),
-    // Les aperçus ne sont montrés que sans filtre (ils ne sont ni à faire ni validés).
-    upcoming: filter.value === 'all' ? data.value.upcoming.filter(m => m.session_id === session.id) : [],
-  }
-}
-
-/**
- * En cours d'abord, puis à débloquer, toute la partie, à venir, et enfin terminées
- * (la plus récente en premier).
- */
-const sections = computed<Section[]>(() => {
+const steps = computed<Step[]>(() => {
   if (!isSplit.value) return []
-  const byState = (state: TeamSessionState) => data.value.sessions.filter(s => stateOf(s) === state)
-  const closesAt = (s: GameSession) => s.end_offset_min
-  const result: Section[] = [
-    ...[...byState('open')].sort((a, b) => closesAt(a) - closesAt(b)).map(sessionSection),
-    ...(gameOver.value ? [] : [...byState('locked')].sort((a, b) => closesAt(a) - closesAt(b)).map(sessionSection)),
-    {
-      key: 'all',
-      title: 'Fil rouge',
-      subtitle: 'Disponibles jusqu’à la fin du jeu',
-      tone: 'all',
-      cards: visible.value.filter(c => !c.session),
-      upcoming: [],
-    },
-    // Partie terminée : les sessions jamais ouvertes n'ont plus d'intérêt.
-    ...(gameOver.value ? [] : byState('upcoming').map(sessionSection)),
-    ...[...byState('closed')].sort((a, b) => closesAt(b) - closesAt(a)).map(sessionSection),
-  ]
-  return result.filter(section => section.cards.length || section.upcoming.length)
+  const list: Step[] = data.value.sessions.map(session => ({
+    id: session.id, label: stepLabel(session), session, locked: ['locked', 'upcoming'].includes(stateOf(session)),
+  }))
+  if (cards.value.some(c => !c.session)) list.unshift({ id: 'all', label: 'Fil rouge', session: null, locked: false })
+  return list
 })
 
-const upcomingCount = computed(() => (isSplit.value && !gameOver.value ? data.value.upcoming.length : 0))
+// useState : l'onglet est retrouvé en revenant d'une mission
+const picked = useState<string | null>('missions-step', () => null)
+const step = computed<Step | null>(() => {
+  const all = steps.value
+  const find = (test: (s: Step) => boolean) => all.find(test)
+  const is = (...states: string[]) => (s: Step) => !!s.session && states.includes(stateOf(s.session))
+  return find(s => s.id === picked.value) ?? find(is('open')) ?? find(is('locked')) ?? find(s => !s.session) ?? find(is('upcoming')) ?? all.at(-1) ?? null
+})
+// L'onglet choisi tout seul au départ ne change plus sous les doigts du joueur.
+watch(() => step.value?.id, id => id && data.value.loaded && (picked.value = id), { immediate: true })
 
-function lockedLabel(mission: UpcomingMission) {
-  const session = data.value.sessions.find(s => s.id === mission.session_id)
-  if (session && stateOf(session) === 'locked') return 'Mission clé requise'
-  if (session && stateOf(session) === 'closed') return 'Fermée'
+/** Le contenu arrive du côté de l'onglet choisi. */
+const move = ref<Record<string, string>>({})
+function pickStep(id: string) {
+  const at = (s: string | undefined) => steps.value.findIndex(x => x.id === s)
+  move.value = { '--from-x': at(id) > at(step.value?.id) ? '28px' : '-28px', '--from-y': '0px' }
+  picked.value = id
+}
+
+const stepState = computed(() => (step.value?.session ? stateOf(step.value.session) : 'open'))
+const key = computed(() => (step.value?.session ? keyOf(step.value.session) : null))
+const covered = computed(() => !gameOver.value && !!step.value?.locked)
+const keyToSolve = computed(() => (key.value && !keyValidated(step.value!.session!) ? key.value : null))
+
+const title = computed(() => (step.value ? (step.value.session ? sessionName(step.value.session) : 'Fil rouge') : 'Missions'))
+const at = (ms: number) => {
+  const hour = formatHour(ms, now.value)
+  return hour.includes(' à ') ? hour : `à ${hour}`
+}
+const time = computed(() => {
+  const session = step.value?.session
   const w = session ? windowOf(session) : null
-  return w ? `Dès ${timeLabel(w.opensAt)}` : 'Bientôt'
-}
+  if (!session) return gameOver.value ? 'terminé' : `jusqu’${at(deadlineMs.value)}`
+  if (stepState.value === 'closed' || gameOver.value) return 'terminée'
+  if (stepState.value === 'locked') return 'à débloquer'
+  if (!w) return ''
+  return stepState.value === 'upcoming' ? `ouvre ${at(w.opensAt)}` : `jusqu’${at(w.closesAt)}`
+})
+const opensIn = computed(() => {
+  const w = step.value?.session && stepState.value === 'upcoming' ? windowOf(step.value.session) : null
+  return w ? { at: at(w.opensAt), in: formatCountdown(w.opensAt - now.value) } : null
+})
 
-function cardProps(c: Card) {
-  const m: Mission = c.mission
-  return {
-    to: `/j/${game.value!.code}/missions/${m.id}`,
-    title: m.title,
-    basePoints: m.base_points,
-    answerTypes: m.answer_types,
-    status: c.progress.status,
-    imageUrl: assetUrl(m.image_path),
-    hasBonus: !!m.bonus_label,
-    validatedCount: c.progress.validatedCount,
-    maxValidations: m.max_validations,
-    lastRefused: c.progress.lastRefused,
-    closed: c.closed,
-    isKey: isSplit.value && m.is_key && !!c.session,
-  }
-}
+/** Ce qui reste à faire d'abord ; ce qui est envoyé, réussi ou terminé descend. */
+const visible = computed(() =>
+  cards.value
+    .filter(c => !step.value || (c.session?.id ?? null) === (step.value.session?.id ?? null))
+    .sort((a, b) => Number(a.done) - Number(b.done) || a.number - b.number),
+)
 
-const score = computed(() => teamScore(data.value.missions, data.value.submissions, data.value.adjustments))
+/** Cartes neutres derrière le voile : rien de vrai n'y est écrit. */
+const veiled = computed(() => Math.min(6, Math.max(4, data.value.upcoming.filter(m => m.session_id === step.value?.session?.id).length)))
 
-const filters: { value: Filter; label: string }[] = [
-  { value: 'all', label: 'Toutes' },
-  { value: 'todo', label: 'À faire' },
-  { value: 'validated', label: 'Validées' },
-]
+/* Beaucoup d'étapes : la barre défile, l'onglet choisi reste visible. */
+const bar = ref<HTMLElement | null>(null)
+watch([() => step.value?.id, bar], async () => {
+  await nextTick()
+  const tab = bar.value?.querySelector<HTMLElement>('[aria-pressed="true"]')
+  if (tab && bar.value) bar.value.scrollLeft = tab.offsetLeft - (bar.value.clientWidth - tab.clientWidth) / 2
+}, { flush: 'post' })
 </script>
 
 <template>
-  <main v-if="game && me" class="player-page">
-    <PlayerHeader :me="me">
-      <template #aside>
-        <PlayerRankPill :team-id="me.team_id" :to="`/j/${game.code}/classement`" />
-      </template>
-    </PlayerHeader>
-
-    <PlayerCountdown />
-
-    <p v-if="gameOver" class="notice">
-      La partie est terminée : les missions et le classement restent consultables, mais plus aucune réponse ne peut être envoyée.
-    </p>
-    <p v-else-if="notStarted" class="notice">Le jeu n’a pas encore commencé : découvre les missions en attendant !</p>
-
-    <PlayerScoreCard :score="score" />
-
-    <div class="toolbar">
-      <div class="filters" role="tablist" aria-label="Filtrer les missions">
+  <main v-if="game && me" class="page" :style="move">
+    <div class="page__in head">
+      <PlayerScoreCard :me="me" />
+      <div v-if="steps.length > 1" ref="bar" class="steps" role="group" aria-label="Étapes">
         <button
-          v-for="f in filters"
-          :key="f.value"
-          type="button"
-          role="tab"
-          class="filter"
-          :class="{ 'is-active': filter === f.value }"
-          :aria-selected="filter === f.value"
-          @click="filter = f.value"
+          v-for="s in steps" :key="s.id" type="button" class="steps__tab swell" :aria-pressed="s.id === step?.id"
+          :aria-label="s.locked ? `${s.label}, à débloquer` : s.label" @click="pickStep(s.id)"
         >
-          {{ f.label }} · {{ counts[f.value] }}
+          {{ s.label }}<Lock v-if="s.locked && !gameOver" :size="14" :stroke-width="2.2" aria-hidden="true" />
         </button>
       </div>
-      <div class="layout-toggle" role="group" aria-label="Affichage des missions">
-        <button type="button" :class="{ 'is-active': layout === 'grid' }" :aria-pressed="layout === 'grid'" aria-label="Grille" @click="setLayout('grid')">
-          <LayoutGrid :size="18" aria-hidden="true" />
-        </button>
-        <button type="button" :class="{ 'is-active': layout === 'list' }" :aria-pressed="layout === 'list'" aria-label="Liste" @click="setLayout('list')">
-          <List :size="18" aria-hidden="true" />
-        </button>
+      <div v-if="sessionNotice" class="note opened" role="status">
+        <span>{{ sessionNotice }}</span>
+        <button type="button" aria-label="Fermer" @click="sessionNotice = null"><X :size="18" aria-hidden="true" /></button>
       </div>
     </div>
 
-    <div v-if="sessionNotice" class="session-notice" role="status">
-      <span>{{ sessionNotice }}</span>
-      <button type="button" class="session-notice__close" aria-label="Fermer" @click="sessionNotice = null">
-        <X :size="18" aria-hidden="true" />
-      </button>
+    <!-- Étape pas encore révélée -->
+    <div v-if="covered && data.loaded" class="covered">
+      <div class="covered__cards" aria-hidden="true">
+        <span v-for="n in veiled" :key="n" class="covered__card"><i /><span><b /><b /><b /></span></span>
+      </div>
+      <div :key="step?.id" class="page__in page__in--nav covered__in arrive">
+        <div class="step-title"><h1>{{ title }}</h1><span>{{ time }}</span></div>
+        <PlayerKeyCard v-if="keyToSolve" :key="keyToSolve.id" :mission="keyToSolve" />
+        <p v-if="keyToSolve && opensIn" class="covered__text">Ses missions ouvriront {{ opensIn.at }}, une fois la mission clé réussie.</p>
+        <section v-else-if="opensIn" class="card opening">
+          <span class="dot"><Lock :size="20" :stroke-width="2.2" aria-hidden="true" /></span>
+          <div>
+            <h2>{{ key ? 'Étape débloquée' : 'Pas encore ouverte' }}</h2>
+            <p class="muted">Ses missions ouvrent {{ opensIn.at }}, dans {{ opensIn.in }}.</p>
+          </div>
+        </section>
+        <p v-else-if="!keyToSolve" class="covered__text">Ses missions ouvriront pendant le jeu.</p>
+      </div>
     </div>
 
-    <p v-if="data.error" class="form-error" role="alert">{{ data.error }}</p>
-    <p v-else-if="!data.loaded" class="muted">Chargement des missions…</p>
-    <p v-else-if="!cards.length && !upcomingCount" class="muted">Aucune mission pour l’instant.</p>
+    <div v-else :key="step?.id" class="page__in page__in--nav arrive">
+      <div class="step-title"><h1>{{ title }}</h1><span class="muted">{{ time }}</span></div>
 
-    <!-- Partie splitée : une section par session -->
-    <template v-else-if="isSplit">
-      <p v-if="!sections.length" class="muted">
-        {{ filter === 'todo' ? 'Plus aucune mission à faire pour l’instant. Bravo !' : 'Aucune mission validée pour l’instant.' }}
-      </p>
-      <section v-for="section in sections" :key="section.key" class="session" :class="`session--${section.tone}`">
-        <header class="session__head">
-          <h2 class="session__title">{{ section.title }}</h2>
-          <p class="session__subtitle">{{ section.subtitle }}</p>
-        </header>
-        <div :class="layout === 'list' ? 'list' : 'grid'">
-          <MissionCard v-for="c in section.cards" :key="c.mission.id" :layout="layout" v-bind="cardProps(c)" />
-          <MissionCard
-            v-for="m in section.upcoming"
-            :key="m.id"
-            :layout="layout"
-            :title="m.title"
-            :base-points="m.base_points"
-            :answer-types="m.answer_types"
-            status="todo"
-            :locked-label="lockedLabel(m)"
-          />
-        </div>
-      </section>
-    </template>
+      <p v-if="notStarted && startsAtMs" class="note">Le jeu commence {{ at(startsAtMs) }} : découvre les missions en attendant !</p>
+      <p v-else-if="gameOver" class="muted">Tu peux encore consulter les missions et le classement, mais plus aucune réponse ne peut être envoyée.</p>
 
-    <p v-else-if="!visible.length" class="muted">
-      {{ filter === 'todo' ? 'Plus aucune mission à faire. Bravo !' : 'Aucune mission validée pour l’instant.' }}
-    </p>
+      <p v-if="data.error" class="form-error" role="alert">{{ data.error }}</p>
+      <p v-else-if="!data.loaded" class="muted">Chargement des missions…</p>
+      <p v-else-if="!visible.length" class="muted">Aucune mission ici pour l’instant.</p>
 
-    <div v-else :class="layout === 'list' ? 'list' : 'grid'">
-      <MissionCard v-for="c in visible" :key="c.mission.id" :layout="layout" v-bind="cardProps(c)" />
+      <div v-else class="list cascade">
+        <MissionCard
+          v-for="c in visible" :key="c.mission.id" :to="`/j/${game.code}/missions/${c.mission.id}`"
+          :number="c.number" :title="c.mission.title" :base-points="c.mission.base_points" :answer-types="c.mission.answer_types"
+          :image-url="assetUrl(c.mission.image_path)" :has-bonus="!!c.mission.bonus_label" :max-validations="c.mission.max_validations"
+          :answer-rule="c.mission.answer_rule" :answer-format="c.mission.answer_format"
+          :progress="c.progress" :closed="c.closed" :done="c.done" :is-key="isSplit && c.mission.is_key && !!c.session"
+        />
+      </div>
     </div>
-
-    <PlayerTabBar :code="game.code" />
   </main>
 </template>
 
 <style scoped>
-.player-page {
+.head {
+  flex: none;
+  padding-top: calc(16px + env(safe-area-inset-top, 0px));
+  padding-right: 16px;
+  padding-bottom: 16px;
+  padding-left: 16px;
+}
+
+.steps {
+  position: relative;
   display: flex;
-  flex-direction: column;
-  gap: var(--space-4);
-  max-width: 720px;
-  margin: 0 auto;
-  padding: var(--space-5) var(--space-4) calc(96px + env(safe-area-inset-bottom, 0px));
-}
-
-.notice {
-  padding: var(--space-3) var(--space-4);
-  border-radius: var(--radius-md);
-  background: var(--status-pending-bg);
-  color: var(--status-pending-fg);
-  font-weight: 600;
-}
-
-.muted {
-  padding: var(--space-6) 0;
-  color: var(--color-text-muted);
-  text-align: center;
-}
-
-.toolbar {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-}
-
-.filters {
-  display: flex;
-  flex: 1;
-  gap: var(--space-2);
-  min-width: 0;
+  gap: 2px;
   overflow-x: auto;
+  padding: 5px;
+  border-radius: 16px;
+  background: var(--well);
+  box-shadow: inset 0 1px 2px rgba(40, 36, 30, .12);
   scrollbar-width: none;
 }
 
-.layout-toggle {
-  display: flex;
-  flex: none;
-  padding: 3px;
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-pill);
-  background: var(--color-surface);
+.steps::-webkit-scrollbar {
+  display: none;
 }
 
-.layout-toggle button {
-  display: grid;
-  place-items: center;
-  width: 38px;
-  height: 36px;
-  border: none;
-  border-radius: var(--radius-pill);
+.steps__tab {
+  display: flex;
+  flex: 1 0 auto;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  min-height: 44px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 11px;
   background: none;
   color: var(--color-text-muted);
+  transition: color .2s;
+  font-size: 0.875rem;
+  font-weight: 600;
+  white-space: nowrap;
 }
 
-.layout-toggle button.is-active {
-  background: var(--color-text);
-  color: var(--color-surface);
+.steps__tab[aria-pressed="true"] {
+  color: var(--color-text);
+}
+
+.opened {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-right: 6px;
+  font-weight: 600;
+}
+
+.opened button {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  margin: -8px 0;
+  padding: 0;
+  border: 0;
+  background: none;
+}
+
+.step-title {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.step-title h1 {
+  overflow-wrap: anywhere;
+  font-size: 1.6875rem;
+}
+
+.step-title span {
+  flex: none;
+  max-width: 55%;
+  text-align: right;
 }
 
 .list {
   display: flex;
   flex-direction: column;
-  gap: var(--space-3);
+  gap: 10px;
 }
 
-.filter {
-  flex: none;
-  min-height: var(--tap-min);
-  padding: 0 var(--space-4);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-pill);
-  background: var(--color-surface);
+/* ---- Étape cachée ---- */
+.covered {
+  position: relative;
+  display: flex;
+  flex: 1;
+  overflow: hidden;
+  background: #56534D;
+  color: #FFFFFF;
+}
+
+.covered__in {
+  position: relative;
+  padding-top: 16px;
+}
+
+.covered__text {
+  color: #E4E1DA;
+}
+
+.covered__cards {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  gap: 10px;
+  max-width: 600px;
+  margin: 0 auto;
+  padding: 0 12px 16px;
+  filter: blur(5px);
+  opacity: .32;
+}
+
+.covered__card {
+  display: flex;
+  gap: 14px;
+  padding: 10px;
+  border-radius: 20px;
+  background: #FBFAF8;
+}
+
+.covered__card i {
+  width: 84px;
+  height: 84px;
+  background: #8E8A81;
+}
+
+.covered__card span {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  justify-content: center;
+  gap: 12px;
+}
+
+.covered__card b {
+  width: 70%;
+  height: 12px;
+  background: #6B675F;
+}
+
+.covered__card b + b {
+  width: 50%;
+}
+
+.opening {
+  display: flex;
+  gap: 14px;
+  padding: 16px 18px;
   color: var(--color-text);
-  font-weight: 600;
 }
 
-.filter.is-active {
-  border-color: var(--color-primary);
-  background: var(--color-primary);
-  color: var(--color-on-primary);
-}
-
-.session-notice {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-3);
-  padding: var(--space-3) var(--space-4);
-  border-radius: var(--radius-md);
-  background: var(--status-validated-bg);
-  color: var(--status-validated-fg);
-  font-weight: 700;
-}
-
-.session-notice__close {
-  display: grid;
-  flex: none;
-  place-items: center;
-  width: var(--tap-min);
-  height: var(--tap-min);
-  margin: calc(-1 * var(--space-2));
-  border: none;
-  background: none;
-  color: inherit;
-}
-
-.session {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-3);
-}
-
-.session__head {
-  display: flex;
-  flex-direction: column;
-  padding-left: var(--space-3);
-  border-left: 4px solid var(--color-border);
-}
-
-.session--open .session__head {
-  border-left-color: var(--color-primary);
-}
-
-.session--closed .session__head {
-  opacity: 0.7;
-}
-
-.session__title {
-  font-size: 1.375rem;
-  font-weight: 800;
-}
-
-.session__subtitle {
-  color: var(--color-text-muted);
-  font-size: 0.9375rem;
-  font-weight: 600;
-}
-
-.session--open .session__subtitle {
-  color: var(--color-primary);
-}
-
-.grid {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: var(--space-3);
-}
-
-@media (min-width: 640px) {
-  .grid {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-  }
+.opening h2 {
+  font-size: 1.3125rem;
 }
 </style>

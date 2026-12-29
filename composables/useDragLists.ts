@@ -3,9 +3,13 @@ import type { Ref } from 'vue'
 interface DragListsOptions {
   /** Sélecteur des lignes. Chacune porte data-id et contient une poignée .drag-handle. */
   item: string
-  /** Sélecteur des listes. Chacune porte data-key et se trouve dans une carte .panel. */
+  /** Sélecteur des listes. Chacune porte data-key (et data-folded si elle est repliée) et se trouve dans une carte .panel. */
   list: string
   disabled?: Ref<boolean>
+  /** Ce qui se saisit. Par défaut la poignée ; si c'est un lien, le glisser n'ouvre pas la page. */
+  handle?: string
+  /** Zone qui accepte la dépose autour d'une liste. Par défaut sa carte. */
+  zone?: string
   /** false : on change seulement de liste, l'ordre à l'intérieur ne se choisit pas. */
   sort?: boolean
   /** index : position dans la liste d'arrivée, sans compter la ligne déplacée. */
@@ -23,6 +27,9 @@ const SCROLL_EDGE = 90
  * Le clavier est à la charge de la page.
  */
 export function useDragLists(options: DragListsOptions) {
+  const handle = options.handle ?? '.drag-handle'
+  const zoneOf = (list: Element) => list.closest(options.zone ?? '.panel')
+
   let drag: {
     pointerId: number
     item: HTMLElement
@@ -38,7 +45,7 @@ export function useDragLists(options: DragListsOptions) {
 
   function onDown(event: PointerEvent) {
     if (drag || event.button !== 0 || options.disabled?.value) return
-    const item = (event.target as Element).closest?.('.drag-handle')?.closest<HTMLElement>(options.item)
+    const item = (event.target as Element).closest?.(handle)?.closest<HTMLElement>(options.item)
     if (!item) return
     const { clientX: x, clientY: y, pointerId } = event
     drag = { pointerId, item, startX: x, startY: y, x, y, clone: null, line: null, target: null, frame: 0 }
@@ -76,14 +83,23 @@ export function useDragLists(options: DragListsOptions) {
     update()
   }
 
+  /** Ce qui défile autour de la ligne : le menu, sinon la page. */
+  function scroller(el: HTMLElement): Element {
+    for (let p = el.parentElement; p; p = p.parentElement) {
+      if (p.scrollHeight > p.clientHeight && /auto|scroll/.test(getComputedStyle(p).overflowY)) return p
+    }
+    return document.scrollingElement ?? document.documentElement
+  }
+
   /** Défilement automatique près des bords, même si le pointeur ne bouge plus. */
   function tick() {
     if (!drag?.clone) return
     const speed = drag.y < SCROLL_EDGE ? -12 : drag.y > window.innerHeight - SCROLL_EDGE ? 12 : 0
     if (speed) {
-      const before = window.scrollY
-      window.scrollBy(0, speed)
-      if (window.scrollY !== before) update()
+      const box = scroller(drag.item)
+      const before = box.scrollTop
+      box.scrollTop += speed
+      if (box.scrollTop !== before) update()
     }
     drag.frame = requestAnimationFrame(tick)
   }
@@ -94,20 +110,23 @@ export function useDragLists(options: DragListsOptions) {
     drag.clone.style.transform = `translate(${x - drag.startX}px, ${y - drag.startY}px)`
 
     const list = [...document.querySelectorAll<HTMLElement>(options.list)].find((el) => {
-      const r = (el.closest('.panel') ?? el).getBoundingClientRect()
+      const r = (zoneOf(el) ?? el).getBoundingClientRect()
       return x >= r.left && x <= r.right && y >= r.top && y <= r.bottom
     })
-    drag.target?.list.closest('.panel')?.classList.remove('drag-over')
+    if (drag.target) zoneOf(drag.target.list)?.classList.remove('drag-over')
     drag.line.style.display = 'none'
     drag.target = null
     if (!list) return
 
     const rows = [...list.querySelectorAll<HTMLElement>(options.item)].filter(el => el !== drag!.item)
     const boxes = rows.map(el => el.getBoundingClientRect())
-    const index = boxes.filter(r => r.top + r.height / 2 < y).length
+    // Liste repliée : on ne choisit pas la place, la ligne va à la fin.
+    const folded = !list.offsetHeight || list.dataset.folded === 'true'
+    const index = folded ? rows.length : boxes.filter(r => r.top + r.height / 2 < y).length
     drag.target = { list, index }
-    if (options.sort === false || !rows.length) {
-      list.closest('.panel')?.classList.add('drag-over')
+    // Liste vide ou repliée : la zone entière s'allume.
+    if (options.sort === false || !rows.length || folded) {
+      zoneOf(list)?.classList.add('drag-over')
       return
     }
     const box = list.getBoundingClientRect()
@@ -120,9 +139,20 @@ export function useDragLists(options: DragListsOptions) {
     const id = drag.item.dataset.id
     const key = drag.target?.list.dataset.key
     const index = drag.target?.index ?? 0
+    if (drag.clone) swallowClick()
     stop()
     // Une fois le geste terminé : onMove peut ouvrir une fenêtre de confirmation.
     if (id && key) setTimeout(() => options.onMove(id, key, index))
+  }
+
+  /** Le relâchement compte aussi comme un clic : sans cela, déplacer un lien ouvrirait sa page. */
+  function swallowClick() {
+    const block = (event: MouseEvent) => {
+      event.preventDefault()
+      event.stopPropagation()
+    }
+    window.addEventListener('click', block, { capture: true, once: true })
+    setTimeout(() => window.removeEventListener('click', block, true))
   }
 
   function onKey(event: KeyboardEvent) {
@@ -135,7 +165,7 @@ export function useDragLists(options: DragListsOptions) {
     drag.clone?.remove()
     drag.line?.remove()
     drag.item.classList.remove('drag-ghost')
-    drag.target?.list.closest('.panel')?.classList.remove('drag-over')
+    if (drag.target) zoneOf(drag.target.list)?.classList.remove('drag-over')
     document.documentElement.classList.remove('is-dragging')
     window.removeEventListener('pointermove', onMove)
     window.removeEventListener('pointerup', onUp)

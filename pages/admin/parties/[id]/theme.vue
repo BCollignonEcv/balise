@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Check, Copy, RotateCcw, Save } from '@lucide/vue'
+import { Check, Copy, History, RotateCcw, Save } from '@lucide/vue'
 import type { Game } from '~/types/database'
 import type { MissionStatus } from '~/types/game'
 
@@ -21,17 +21,27 @@ const logoUrl = ref<string | null>(null)
 const headerImageUrl = ref<string | null>(null)
 const customCss = ref('')
 
+/** Thème d'avant la nouvelle interface des joueurs, gardé en copie dans la partie. */
+const previous = ref<PreviousTheme | null>(null)
+
 function applyTheme(theme: GameTheme | null | undefined, css: string | null | undefined) {
-  Object.assign(tokens, resolveTokens(theme?.tokens))
+  Object.assign(tokens, resolveTokens(activeTokens(theme)))
   logoUrl.value = theme?.logoUrl ?? null
   headerImageUrl.value = theme?.headerImageUrl ?? null
-  customCss.value = css ?? ''
+  customCss.value = theme?.version === 2 ? css ?? '' : ''
+}
+
+function applyPrevious(source: PreviousTheme) {
+  Object.assign(tokens, resolvePreviousTokens(source))
+  customCss.value = source.customCss
 }
 
 const currentTheme = computed<GameTheme>(() => ({
+  version: 2,
   tokens: tokenOverrides(tokens),
   logoUrl: logoUrl.value,
   headerImageUrl: headerImageUrl.value,
+  ...(previous.value ? { previous: previous.value } : {}),
 }))
 
 // Aperçu : mêmes composants que les pages participant, avec les tokens en cours d'édition.
@@ -53,6 +63,7 @@ async function load() {
   else {
     game.value = data as Game
     applyTheme(game.value.theme, game.value.custom_css)
+    previous.value = previousTheme(game.value.theme, game.value.custom_css)
     savedSnapshot.value = snapshot()
   }
   loading.value = false
@@ -71,7 +82,7 @@ function resolved(name: TokenName): string {
 
 const mainColors: { name: TokenName; label: string }[] = [
   { name: 'color-primary', label: 'Primaire' },
-  { name: 'color-secondary', label: 'Secondaire' },
+  { name: 'color-secondary', label: 'Repère (points en attente)' },
   { name: 'color-bg', label: 'Fond' },
   { name: 'color-text', label: 'Texte' },
 ]
@@ -81,7 +92,7 @@ const moreColors: { name: TokenName; label: string }[] = [
   { name: 'color-text-muted', label: 'Texte secondaire' },
   { name: 'color-border', label: 'Bordures' },
   { name: 'color-on-primary', label: 'Texte sur primaire' },
-  { name: 'color-on-secondary', label: 'Texte sur secondaire' },
+  { name: 'color-on-secondary', label: 'Texte sur repère' },
 ]
 const showMoreColors = ref(false)
 
@@ -92,6 +103,11 @@ const statuses: { value: MissionStatus; label: string }[] = [
   { value: 'refused', label: 'Refusée' },
 ]
 const editedStatus = ref<MissionStatus | null>(null)
+/** Aperçu : la mission dans l'état dont on règle les couleurs. */
+const previewProgress = computed<MissionProgress>(() => ({
+  status: editedStatus.value ?? 'todo', open: [], missing: [], validatedCount: 0, pendingCount: editedStatus.value === 'pending' ? 1 : 0,
+  refusedCount: editedStatus.value === 'refused' ? 1 : 0, lastRefused: false, completed: editedStatus.value === 'validated', filesUsed: 0, fileLimit: 1,
+}))
 const statusToken = (status: MissionStatus, part: 'bg' | 'fg') => `status-${status}-${part}` as TokenName
 
 /* ---- Typographies ---- */
@@ -113,16 +129,11 @@ const cardBorderWidth = px('card-border-width')
 
 const shadows = [
   { label: 'Aucune', value: 'none' },
+  { label: 'Douce (par défaut)', value: DEFAULT_TOKENS['card-shadow'] },
   { label: 'Légère', value: '0 1px 3px rgb(0 0 0 / 0.08)' },
   { label: 'Moyenne', value: '0 4px 12px rgb(0 0 0 / 0.12)' },
   { label: 'Forte', value: '0 10px 24px rgb(0 0 0 / 0.18)' },
   { label: 'Décalée (style BD)', value: '4px 4px 0 var(--color-text)' },
-]
-
-const badgeShapes = [
-  { label: 'Pilule', value: '999px' },
-  { label: 'Arrondi', value: '8px' },
-  { label: 'Carré', value: '0px' },
 ]
 
 const cssUrl = (url: string | null) => (url ? `url("${url}")` : 'none')
@@ -207,7 +218,16 @@ function copyFrom() {
   if (!source) return
   if (!window.confirm(`Remplacer le thème actuel par celui de « ${source.name} » ?\nTu pourras encore annuler en quittant sans enregistrer.`)) return
   applyTheme(source.theme, source.custom_css)
+  // Thème jamais refait depuis la nouvelle interface : on reprend ses couleurs d'origine.
+  if (source.theme?.version !== 2) {
+    const old = previousTheme(source.theme, source.custom_css)
+    if (old) applyPrevious(old)
+  }
   sourceGameId.value = ''
+}
+
+function restorePrevious() {
+  if (previous.value) applyPrevious(previous.value)
 }
 
 function resetToDefault() {
@@ -387,33 +407,6 @@ onMounted(() => {
           @pick="pickCardBg"
           @clear="tokens['card-bg-image'] = 'none'"
         />
-
-        <h3 class="panel__subtitle">Badge de points</h3>
-        <AdminColorField
-          v-model="tokens['badge-points-bg']"
-          label="Fond"
-          :default-value="DEFAULT_TOKENS['badge-points-bg']"
-          :resolved="resolved('badge-points-bg')"
-          auto-label="primaire"
-        />
-        <AdminColorField
-          v-model="tokens['badge-points-fg']"
-          label="Texte"
-          :default-value="DEFAULT_TOKENS['badge-points-fg']"
-          :resolved="resolved('badge-points-fg')"
-          auto-label="texte sur primaire"
-        />
-        <div class="toggle toggle--3">
-          <button
-            v-for="shape in badgeShapes"
-            :key="shape.value"
-            type="button"
-            :class="{ 'is-active': tokens['badge-points-radius'] === shape.value }"
-            @click="tokens['badge-points-radius'] = shape.value"
-          >
-            {{ shape.label }}
-          </button>
-        </div>
       </section>
 
       <!-- Images de la page -->
@@ -454,7 +447,7 @@ onMounted(() => {
       <!-- CSS personnalisé -->
       <section class="panel">
         <h2 class="panel__title">CSS personnalisé</h2>
-        <p class="field__hint">Appliqué uniquement aux pages participant de cette partie. Classes utiles : <code>.mission-card</code>, <code>.btn</code>, <code>.status</code>, <code>.points</code>.</p>
+        <p class="field__hint">Appliqué uniquement aux pages participant de cette partie. Classes utiles : <code>.mission-card</code>, <code>.btn</code>, <code>.score</code>, <code>.tabbar</code>.</p>
         <textarea
           v-model="customCss"
           class="input css-input"
@@ -474,10 +467,11 @@ onMounted(() => {
         <div class="preview themed" :style="previewStyle">
           <div class="preview__card">
             <MissionCard
+              :number="7"
               title="Pyramide humaine"
               :base-points="70"
               :answer-types="['photo']"
-              :status="editedStatus ?? 'todo'"
+              :progress="previewProgress"
               has-bonus
             />
           </div>
@@ -504,6 +498,15 @@ onMounted(() => {
           {{ saving ? 'Enregistrement…' : 'Enregistrer le thème' }}
         </AdminActionButton>
       </div>
+      <!-- Thème d'avant la nouvelle interface -->
+      <section v-if="previous" class="panel">
+        <h2 class="panel__title">Ancien thème</h2>
+        <p class="field__hint">
+          Les joueurs voient maintenant la nouvelle interface. Les couleurs, les polices et le CSS que tu avais
+          réglés avant sont gardés en copie ici : reprends-les, regarde l’aperçu, puis enregistre si le résultat te plaît.
+        </p>
+        <AdminActionButton :icon="History" @click="restorePrevious">Reprendre l’ancien thème</AdminActionButton>
+      </section>
       <!-- Repartir d'un thème -->
       <section class="panel">
         <h2 class="panel__title">Repartir d’un thème existant</h2>

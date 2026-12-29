@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Copy, Minus, PackageCheck, Plus, X } from '@lucide/vue'
+import { Copy, Minus, PackageCheck, Plus, X, LockOpen } from '@lucide/vue'
 import type { AnswerItem, RefusalReason } from '~/types/database'
 import type { MissionWithSecret } from '~/composables/useAdminReview'
 import type { useMissionReview } from '~/composables/useMissionReview'
@@ -88,7 +88,9 @@ const ignore = () => {}
 
 /* ---- Maximum de validations d'une mission répétable ---- */
 // Mission simple : plusieurs photos peuvent être bonnes, les points sont donnés une seule fois.
-const maximum = computed(() => (props.mission.max_validations > 1 ? props.mission.max_validations : Infinity))
+/** Une réponse de chaque type est demandée : c'est l'ensemble qui rapporte les points. */
+const everyType = computed(() => props.mission.answer_rule === 'all' && props.mission.answer_types.length > 1)
+const maximum = computed(() => (props.mission.max_validations > 1 && !everyType.value ? props.mission.max_validations : Infinity))
 const used = (without: AnswerItem[] = []) =>
   items.value.reduce((sum, i) => sum + (i.status === 'validated' && !without.includes(i) ? i.weight : 0), 0)
 
@@ -271,6 +273,17 @@ async function onAdd(event: Event) {
   }
 }
 
+const expectedTypes = computed(() => expectedAnswer(props.mission.answer_types, 1, props.mission).toLowerCase())
+
+/** Équipe bloquée sur une mission clé : l'organisateur lui ouvre l'étape. */
+const canUnlock = computed(() => props.mission.is_key && !!props.mission.session_id && !count.value)
+async function unlock() {
+  if (!current.value || !window.confirm(`Débloquer l’étape pour ${current.value.team.name} ?\nLa mission clé sera comptée comme réussie, avec ses ${props.mission.base_points} points. Tu peux les retirer ensuite dans « Score et ajustements de l’équipe ».`)) return
+  adding.value = true
+  await validateWithoutAnswer(current.value.team.id).catch(ignore)
+  adding.value = false
+}
+
 async function validateAnyway() {
   if (!current.value || !window.confirm(`Valider « ${props.mission.title} » pour ${current.value.team.name}, sans réponse envoyée ?`)) return
   adding.value = true
@@ -330,7 +343,7 @@ function refuseInViewer(item: AnswerItem) {
           v-for="r in rows"
           :key="r.team.id"
           type="button"
-          class="team"
+          class="team swell"
           :aria-pressed="r.team.id === teamId"
           @click="teamId = r.team.id"
         >
@@ -345,7 +358,7 @@ function refuseInViewer(item: AnswerItem) {
           <AdminActionButton :icon="Copy" :count="groups.length" @click="compareWithTwin(groups[0]![0]!)">{{ duplicatesLabel }}</AdminActionButton>
         </div>
 
-        <ul v-if="current.items.length" class="grid">
+        <ul v-if="current.items.length" :key="teamId ?? ''" class="grid arrive">
           <AdminReviewTile
             v-for="(item, i) in current.items"
             :key="item.id"
@@ -397,12 +410,14 @@ function refuseInViewer(item: AnswerItem) {
           <p class="points">{{ current.points }} pts</p>
           <p class="muted">{{ formula }}<template v-if="mission.max_validations > 1">, maximum {{ mission.max_validations }}</template></p>
         </div>
+        <p v-if="everyType" class="muted">Toutes les réponses sont demandées ({{ expectedTypes }}) : les points viennent quand chacune est validée.</p>
         <NuxtLink :to="`/admin/parties/${mission.game_id}/validation/${current.team.id}`" class="link">Score et ajustements de l’équipe</NuxtLink>
       </section>
 
-      <section v-if="fileTypes || groups.length" class="panel side-card" :class="{ side__wide: !fileTypes }">
+      <section v-if="fileTypes || groups.length || canUnlock" class="panel side-card" :class="{ side__wide: !fileTypes && !canUnlock }">
         <h2 class="panel__title">Actions</h2>
         <AdminActionButton v-if="groups.length" class="side__wide" :icon="Copy" :count="groups.length" @click="compareWithTwin(groups[0]![0]!)">{{ duplicatesLabel }}</AdminActionButton>
+        <AdminActionButton v-if="canUnlock" :icon="LockOpen" :loading="adding" @click="unlock">Débloquer pour cette équipe</AdminActionButton>
         <template v-if="fileTypes">
           <AdminActionButton :icon="Plus" :loading="adding" @click="addInput?.click()">
             {{ addLabel }}<span class="visually-hidden"> à la place de {{ current.team.name }}</span>
@@ -530,8 +545,7 @@ function refuseInViewer(item: AnswerItem) {
 }
 
 .team[aria-pressed='true'] {
-  background: var(--color-surface);
-  box-shadow: 0 1px 3px rgba(40, 36, 30, .22);
+  background: none;
   font-weight: 600;
 }
 

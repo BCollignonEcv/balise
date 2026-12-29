@@ -1,6 +1,6 @@
 import type { GameSession } from '~/types/database'
 
-export type SessionFormValues = Pick<GameSession, 'label' | 'start_offset_min' | 'end_offset_min'>
+export type SessionFormValues = Pick<GameSession, 'label' | 'start_offset_min' | 'end_offset_min' | 'show_name'>
 
 /** Message d'erreur si la session saisie n'est pas valide, sinon null. */
 export function validateSession(values: SessionFormValues): string | null {

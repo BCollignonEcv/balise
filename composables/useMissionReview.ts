@@ -28,7 +28,7 @@ export interface PendingRemoval {
 }
 
 /** Réponses de toutes les équipes à une mission : correction élément par élément, en direct. */
-export function useMissionReview(gameId: string, missionId: string, maxValidations: () => number) {
+export function useMissionReview(gameId: string, missionId: string, rule: () => AnswerRule) {
   const supabase = useAdminSupabase()
 
   const teams = ref<Team[]>([])
@@ -100,7 +100,7 @@ export function useMissionReview(gameId: string, missionId: string, maxValidatio
       const items = s.items.filter(i => !hidden.value.has(i.id))
       if (items.length === s.items.length) return [s]
       if (!items.length) return []
-      const count = countValidations(items, maxValidations())
+      const count = countValidations(items, rule())
       return [{ ...s, items, validation_count: count, ...(count ? {} : { bonus_count: 0, bonus_state: 'none' as const }) }]
     })
   })
@@ -203,7 +203,7 @@ export function useMissionReview(gameId: string, missionId: string, maxValidatio
   }
 
   function recount(ids: Set<string>) {
-    for (const s of stored.value) if (ids.has(s.id)) s.validation_count = countValidations(s.items, maxValidations())
+    for (const s of stored.value) if (ids.has(s.id)) s.validation_count = countValidations(s.items, rule())
   }
 
   /** Affiché tout de suite, pour enchaîner les photos sans attendre le réseau. */

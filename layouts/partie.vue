@@ -92,13 +92,13 @@ onBeforeUnmount(stop)
     display: none;
   }
 
-  /* Liste longue : le menu défile de son côté */
+  /* Liste longue : le menu défile de son côté, la place de la barre est toujours réservée */
   .shell__menu {
     position: sticky;
     top: 0;
     display: block;
     height: 100dvh;
-    overflow-y: auto;
+    overflow-y: scroll;
   }
 
   .shell__main {

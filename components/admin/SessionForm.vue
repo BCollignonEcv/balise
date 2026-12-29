@@ -18,6 +18,7 @@ const form = reactive<SessionFormValues>({
   label: props.initial.label,
   start_offset_min: props.initial.start_offset_min,
   end_offset_min: props.initial.end_offset_min,
+  ...(props.initial.show_name === undefined ? {} : { show_name: props.initial.show_name }),
 })
 const validationError = ref<string | null>(null)
 
@@ -49,6 +50,8 @@ function submit() {
       {{ realHours ?? 'Les heures réelles s’afficheront une fois l’heure de début du jeu connue.' }}
       Les sessions peuvent se chevaucher.
     </p>
+
+    <AppSwitch v-if="form.show_name !== undefined" v-model="form.show_name" label="Montrer son nom avant l’ouverture" hint="Sinon, les équipes voient « Étape 1 », « Étape 2 »…" />
 
     <p v-if="validationError || error" class="form-error" role="alert">{{ validationError || error }}</p>
 

@@ -28,7 +28,7 @@ const deleteError = ref<string | null>(null)
 useHead(() => ({ title: `${mission.value?.title ?? 'Mission'} · Admin Balise` }))
 
 /* ---- Onglets ---- */
-const review = useMissionReview(gameId, missionId, () => mission.value?.max_validations ?? 1)
+const review = useMissionReview(gameId, missionId, () => mission.value ?? { max_validations: 1, answer_types: [], answer_rule: 'any' })
 /** Dans l'adresse : conservé en changeant de mission, et accessible par un lien. */
 const isReview = computed(() => route.query.onglet === 'correction')
 const tabs = computed(() => [
@@ -74,7 +74,10 @@ async function update(values: MissionFormValues, image: MissionImageChange) {
   saving.value = true
   error.value = null
   try {
-    await save(missionId, values, image)
+    // Base pas encore à jour (migration 0023) : on n'envoie pas les colonnes qu'elle n'a pas.
+    const { answer_rule, answer_format, ...rest } = values
+    const known = mission.value && 'answer_rule' in mission.value
+    await save(missionId, known || answer_rule === 'all' || answer_format === 'number' ? values : rest as MissionFormValues, image)
     await load()
     version.value++
     scheduleRefresh()

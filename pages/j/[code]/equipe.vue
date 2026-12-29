@@ -4,6 +4,7 @@ import type { Participant } from '~/types/database'
 const supabase = usePlayerSupabase()
 const { game, me } = usePlayerSession()
 const { data } = usePlayerGameData()
+const { numbers } = usePlayerSessions(useGameClock())
 
 useHead({ title: 'Mon équipe · Jeu de piste' })
 
@@ -38,7 +39,8 @@ const breakdown = computed(() =>
       const bonusPending = validated.some(s => s.bonus_state === 'pending')
       return { mission, count, base, bonus, total: base + bonus, bonusPending }
     })
-    .filter(line => line.count > 0),
+    .filter(line => line.count > 0)
+    .sort((a, b) => numbers.value.get(a.mission.id)! - numbers.value.get(b.mission.id)!),
 )
 
 const signed = (n: number) => (n > 0 ? `+${n}` : String(n))
@@ -46,182 +48,107 @@ const initial = (name: string) => name.trim().charAt(0).toUpperCase()
 </script>
 
 <template>
-  <main v-if="game && me" class="player-page">
-    <PlayerHeader :me="me">
-      <template #aside>
-        <PlayerRankPill :team-id="me.team_id" :to="`/j/${game.code}/classement`" />
-      </template>
-    </PlayerHeader>
+  <main v-if="game && me" class="page">
+    <div class="page__in page__in--nav arrive team">
+      <header class="team__head">
+        <span class="team__dot" :style="{ background: me.team_color }" aria-hidden="true" />
+        <div>
+          <h1 class="team__title">{{ me.team_name }}</h1>
+          <p class="muted">Tu joues en tant que {{ me.name }}</p>
+        </div>
+      </header>
 
-    <PlayerScoreCard :score="score" />
-
-    <!-- Détail du calcul -->
-    <section class="panel">
-      <h2 class="panel__title">Détail des points</h2>
-      <p v-if="!data.loaded" class="muted">Chargement…</p>
-      <p v-else-if="!breakdown.length && !data.adjustments.length" class="muted">
-        Aucun point pour l’instant : à vous de jouer !
-      </p>
-
-      <ul v-if="breakdown.length" class="lines">
-        <li v-for="line in breakdown" :key="line.mission.id" class="line">
-          <div class="line__text">
-            <span class="line__title">
-              {{ line.mission.title }}<template v-if="line.count > 1"> × {{ line.count }}</template>
-            </span>
-            <span class="line__detail">
-              {{ line.base }} base<template v-if="line.bonus"> + {{ line.bonus }} bonus</template>
-              <template v-if="line.bonusPending"> · bonus en cours de vérification</template>
-            </span>
-          </div>
-          <span class="line__points">+{{ line.total }}</span>
-        </li>
-      </ul>
-
-      <template v-if="data.adjustments.length">
-        <h3 class="panel__subtitle">Ajustements de l’organisateur</h3>
-        <ul class="lines">
-          <li v-for="a in data.adjustments" :key="a.id" class="line">
-            <div class="line__text">
-              <span class="line__title">{{ a.reason }}</span>
-              <span class="line__detail">{{ formatTime(a.created_at) }}</span>
-            </div>
-            <span class="line__points" :class="{ 'line__points--minus': a.points < 0 }">{{ signed(a.points) }}</span>
+      <section class="card block">
+        <h2>Joueurs</h2>
+        <p v-if="membersLoading" class="muted">Chargement…</p>
+        <p v-else-if="membersError" class="form-error">{{ membersError }}</p>
+        <ul v-else class="lines">
+          <li v-for="m in members" :key="m.id" class="member">
+            <span class="member__avatar" :style="m.claimed_by ? { background: me.team_color } : undefined" :class="{ 'is-off': !m.claimed_by }">{{ initial(m.name) }}</span>
+            <span class="member__name">{{ m.name }}<template v-if="m.id === me.id">, toi</template></span>
+            <span v-if="!m.claimed_by" class="muted">Pas encore connecté</span>
           </li>
         </ul>
-      </template>
+      </section>
 
-      <div v-if="breakdown.length || data.adjustments.length" class="total">
-        <span>Total</span>
-        <span>{{ score.base }} + {{ score.bonus }} {{ score.adjustments < 0 ? '−' : '+' }} {{ Math.abs(score.adjustments) }} = <strong>{{ score.total }} pts</strong></span>
-      </div>
-    </section>
-
-    <!-- Membres -->
-    <section class="panel">
-      <h2 class="panel__title">Membres</h2>
-      <p v-if="membersLoading" class="muted">Chargement…</p>
-      <p v-else-if="membersError" class="form-error">{{ membersError }}</p>
-      <ul v-else class="members">
-        <li v-for="m in members" :key="m.id" class="member">
-          <span class="member__avatar" :style="{ background: me.team_color }">{{ initial(m.name) }}</span>
-          <span class="member__name">
-            {{ m.name }}<template v-if="m.id === me.id"> (toi)</template>
-          </span>
-          <span class="member__state" :class="{ 'is-on': m.claimed_by }">
-            {{ m.claimed_by ? 'Connecté' : 'Pas encore connecté' }}
-          </span>
-        </li>
-      </ul>
-    </section>
-
-    <PlayerTabBar :code="game.code" />
+      <section class="card block">
+        <h2>Détail des points</h2>
+        <p v-if="!data.loaded" class="muted">Chargement…</p>
+        <p v-else-if="!breakdown.length && !data.adjustments.length" class="muted">Aucun point pour l’instant : à toi de jouer !</p>
+        <ul v-else class="lines">
+          <li v-for="line in breakdown" :key="line.mission.id" class="line">
+            <div class="line__text">
+              <p>{{ numbers.get(line.mission.id) }}. {{ line.mission.title }}<template v-if="line.count > 1"> × {{ line.count }}</template></p>
+              <p v-if="line.bonus || line.bonusPending" class="line__detail">
+                <template v-if="line.bonus">dont {{ line.bonus }} de bonus</template>
+                <template v-if="line.bonusPending">{{ line.bonus ? ', ' : '' }}bonus en cours de vérification</template>
+              </p>
+            </div>
+            <strong>{{ line.total }}</strong>
+          </li>
+          <li v-for="a in data.adjustments" :key="a.id" class="line">
+            <div class="line__text">
+              <p>{{ a.reason }}</p>
+              <p class="line__detail">Ajouté par l’organisateur à {{ formatTime(a.created_at).replace(':', 'h') }}</p>
+            </div>
+            <strong :class="{ 'is-minus': a.points < 0 }">{{ signed(a.points) }}</strong>
+          </li>
+          <li class="line line--total"><span>Total</span><strong>{{ score.total }} pts</strong></li>
+        </ul>
+      </section>
+    </div>
   </main>
 </template>
 
 <style scoped>
-.player-page {
+.team {
+  padding-top: calc(22px + env(safe-area-inset-top, 0px));
+}
+
+.team__head {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+
+.team__dot {
+  flex: none;
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+}
+
+.team__title {
+  overflow-wrap: anywhere;
+  font-size: 2.125rem;
+}
+
+.block {
   display: flex;
   flex-direction: column;
-  gap: var(--space-4);
-  max-width: 720px;
-  margin: 0 auto;
-  padding: var(--space-5) var(--space-4) calc(96px + env(safe-area-inset-bottom, 0px));
+  gap: 8px;
+  padding: 16px 18px 12px;
 }
 
-.panel {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-3);
-  padding: var(--space-5) var(--space-4);
-  border: 1px solid var(--color-border);
-  border-radius: var(--card-radius);
-  background: var(--color-surface);
+.block h2 {
+  font-size: 1.4375rem;
 }
 
-.panel__title {
-  font-size: 1.375rem;
-  font-weight: 800;
-}
-
-.panel__subtitle {
-  margin-top: var(--space-2);
-  font-family: var(--font-body);
-  font-size: 1rem;
-  font-weight: 700;
-}
-
-.muted {
-  color: var(--color-text-muted);
-}
-
-.lines,
-.members {
-  display: flex;
-  flex-direction: column;
+.lines {
   margin: 0;
   padding: 0;
   list-style: none;
 }
 
-.line {
+.lines > li {
   display: flex;
   align-items: center;
-  gap: var(--space-3);
-  padding: var(--space-3) 0;
-  border-bottom: 1px solid var(--color-border);
+  gap: 12px;
+  padding: 10px 0;
 }
 
-.line__text {
-  display: flex;
-  flex: 1;
-  flex-direction: column;
-  min-width: 0;
-}
-
-.line__title {
-  font-weight: 600;
-}
-
-.line__detail {
-  color: var(--color-text-muted);
-  font-size: 0.875rem;
-}
-
-.line__points {
-  flex: none;
-  color: var(--status-validated-fg);
-  font-weight: 800;
-  font-variant-numeric: tabular-nums;
-}
-
-.line__points--minus {
-  color: var(--status-refused-fg);
-}
-
-.total {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: space-between;
-  gap: var(--space-2);
-  padding-top: var(--space-2);
-  font-weight: 600;
-}
-
-.total strong {
-  color: var(--color-primary);
-}
-
-.member {
-  display: flex;
-  align-items: center;
-  gap: var(--space-3);
-  padding: var(--space-3) 0;
-  border-bottom: 1px solid var(--color-border);
-}
-
-.member:last-child {
-  border-bottom: none;
+.lines > li + li {
+  border-top: 1px solid var(--color-border);
 }
 
 .member__avatar {
@@ -231,22 +158,44 @@ const initial = (name: string) => name.trim().charAt(0).toUpperCase()
   width: 40px;
   height: 40px;
   border-radius: 50%;
-  color: var(--color-on-secondary);
+  color: #FFFFFF;
   font-weight: 700;
+}
+
+.member__avatar.is-off {
+  background: var(--color-border);
+  color: var(--color-text-muted);
 }
 
 .member__name {
   flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
   font-weight: 600;
 }
 
-.member__state {
+.line__text {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.line__detail {
   color: var(--color-text-muted);
-  font-size: 0.8125rem;
+  font-size: 0.875rem;
 }
 
-.member__state.is-on {
-  color: var(--status-validated-fg);
-  font-weight: 600;
+.line strong {
+  font-size: 1.1875rem;
+  white-space: nowrap;
+}
+
+.line .is-minus {
+  color: var(--status-refused-fg);
+}
+
+.line--total {
+  justify-content: space-between;
+  font-weight: 700;
 }
 </style>

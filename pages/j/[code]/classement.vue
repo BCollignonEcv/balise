@@ -1,171 +1,122 @@
 <script setup lang="ts">
 const { game, me } = usePlayerSession()
 const { state } = useLeaderboard()
-const { gameOver } = useGameClock()
+const { gameOver, deadlineMs, now } = useGameClock()
 
 useHead({ title: 'Classement · Jeu de piste' })
+
+/** Longueur des barres : par rapport au plus gros total, points en attente compris. */
+const scale = computed(() => Math.max(1, ...state.value.rows.map(r => r.total_points + r.pending_points)))
+const width = (points: number) => `${(Math.max(0, points) / scale.value) * 100}%`
+const anyPending = computed(() => state.value.rows.some(r => r.pending_points > 0))
+
+const subtitle = computed(() => {
+  if (gameOver.value) return anyPending.value ? 'Partie terminée, correction en cours' : 'Classement final'
+  const hour = formatHour(deadlineMs.value, now.value)
+  return `Fin des réponses ${hour.includes(' à ') ? hour : `à ${hour}`}`
+})
 </script>
 
 <template>
-  <main v-if="game && me" class="player-page">
-    <header class="head">
-      <h1 class="title">Classement</h1>
-      <span class="live" :class="{ 'live--over': gameOver }">
-        <span class="live__dot" aria-hidden="true" />
-        {{ gameOver ? 'Final' : 'En direct' }}
-      </span>
-    </header>
+  <main v-if="game && me" class="page">
+    <div class="page__in page__in--nav arrive ranking">
+      <header>
+        <h1 class="ranking__title">Classement</h1>
+        <p class="muted">{{ subtitle }}</p>
+      </header>
 
-    <p v-if="state.error" class="form-error" role="alert">{{ state.error }}</p>
-    <p v-else-if="!state.loaded" class="muted">Chargement…</p>
-    <p v-else-if="!state.rows.length" class="muted">Le classement est caché pour l’instant, pour garder le suspense. Il reviendra bientôt !</p>
+      <p v-if="state.error" class="form-error" role="alert">{{ state.error }}</p>
+      <p v-else-if="!state.loaded" class="muted">Chargement…</p>
+      <p v-else-if="!state.rows.length" class="note">Le classement est caché pour l’instant, pour garder le suspense. Il reviendra bientôt !</p>
 
-    <ol v-else class="board">
-      <li
-        v-for="row in state.rows"
-        :key="row.team_id"
-        class="row"
-        :class="{ 'row--mine': row.team_id === me.team_id }"
-        :aria-current="row.team_id === me.team_id ? 'true' : undefined"
-      >
-        <span class="row__rank">{{ row.rank }}</span>
-        <span class="row__dot" :style="{ background: row.color }" aria-hidden="true" />
-        <span class="row__text">
-          <span class="row__name">{{ row.name }}</span>
-          <span class="row__meta">
-            {{ row.validated_missions }} mission{{ row.validated_missions > 1 ? 's' : '' }} validée{{ row.validated_missions > 1 ? 's' : '' }}<template v-if="row.team_id === me.team_id"> · ton équipe</template>
-          </span>
-        </span>
-        <span class="row__score">{{ row.total_points }}</span>
-      </li>
-    </ol>
-
-    <PlayerTabBar :code="game.code" />
+      <template v-else>
+        <ol class="card board">
+          <li
+            v-for="row in state.rows" :key="row.team_id" class="row" :class="{ 'row--mine': row.team_id === me.team_id }"
+            :aria-current="row.team_id === me.team_id ? 'true' : undefined"
+          >
+            <div class="row__line">
+              <span class="row__rank">{{ row.rank }}</span>
+              <span class="row__name">{{ row.name }}<template v-if="row.team_id === me.team_id">, toi</template></span>
+              <span v-if="row.pending_points" class="row__pending">+ {{ row.pending_points }}<span class="visually-hidden"> en attente</span></span>
+              <strong class="row__total">{{ row.total_points }}</strong>
+            </div>
+            <div class="gauge row__gauge" aria-hidden="true">
+              <span class="gauge__done" :style="{ width: width(row.total_points) }" />
+              <span class="gauge__wait" :style="{ width: width(row.pending_points) }" />
+            </div>
+          </li>
+        </ol>
+        <p v-if="anyPending" class="muted">En orange, les points des réponses pas encore corrigées. Le rang ne suit que les points validés.</p>
+      </template>
+    </div>
   </main>
 </template>
 
 <style scoped>
-.player-page {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-4);
-  max-width: 720px;
-  margin: 0 auto;
-  padding: var(--space-6) var(--space-4) calc(96px + env(safe-area-inset-bottom, 0px));
+.ranking {
+  padding-top: calc(22px + env(safe-area-inset-top, 0px));
 }
 
-.head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-3);
-}
-
-.title {
-  font-size: clamp(2.25rem, 10vw, 2.75rem);
-  font-weight: 800;
-}
-
-.live {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-2);
-  padding: var(--space-1) var(--space-4);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-pill);
-  background: var(--color-surface);
-  font-weight: 700;
-}
-
-.live__dot {
-  width: 10px;
-  height: 10px;
-  border-radius: 50%;
-  background: var(--status-validated-fg);
-  animation: pulse 2s ease-in-out infinite;
-}
-
-.live--over .live__dot {
-  background: var(--color-text-muted);
-  animation: none;
-}
-
-@keyframes pulse {
-  50% { opacity: 0.35; }
-}
-
-.muted {
-  padding: var(--space-6) 0;
-  color: var(--color-text-muted);
-  text-align: center;
+.ranking__title {
+  font-size: 2.125rem;
 }
 
 .board {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-3);
   margin: 0;
-  padding: 0;
+  padding: 4px 16px;
   list-style: none;
 }
 
 .row {
-  display: flex;
-  align-items: center;
-  gap: var(--space-4);
-  padding: var(--space-4) var(--space-5);
-  border: 1px solid var(--color-border);
-  border-radius: var(--card-radius);
-  background: var(--color-surface);
+  padding: 14px 0;
 }
 
-.row--mine {
-  border: 2px solid var(--color-primary);
-  background: var(--color-primary-soft);
+.row + .row {
+  border-top: 1px solid var(--color-border);
+}
+
+.row__line {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
 }
 
 .row__rank {
-  flex: none;
-  width: 1.5em;
-  font-family: var(--font-heading);
-  font-size: 1.75rem;
-  font-weight: 800;
-  text-align: center;
-}
-
-.row__dot {
-  flex: none;
-  width: 16px;
-  height: 16px;
-  border-radius: 50%;
-}
-
-.row__text {
-  display: flex;
-  flex: 1;
-  flex-direction: column;
-  min-width: 0;
+  min-width: 18px;
+  color: var(--color-text-muted);
 }
 
 .row__name {
-  font-size: 1.125rem;
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-weight: 500;
+}
+
+.row--mine .row__name {
   font-weight: 700;
 }
 
-.row__meta {
-  color: var(--color-text-muted);
+.row__pending {
+  color: var(--status-pending-fg);
   font-size: 0.9375rem;
+  white-space: nowrap;
 }
 
-.row__score {
-  flex: none;
-  font-family: var(--font-heading);
-  font-size: 1.75rem;
-  font-weight: 800;
-  font-variant-numeric: tabular-nums;
+.row__total {
+  min-width: 48px;
+  font-size: 1.375rem;
+  letter-spacing: -.02em;
+  text-align: right;
 }
 
-.row--mine .row__score {
-  color: var(--color-primary);
+.row__gauge {
+  height: 11px;
+  margin: 8px 0 0 30px;
+}
+
+.row:not(.row--mine) .gauge__done {
+  background: color-mix(in srgb, var(--color-text) 38%, var(--color-surface));
 }
 </style>

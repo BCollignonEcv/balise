@@ -8,17 +8,55 @@
 
 export const DEFAULT_TOKENS = {
   // Couleurs de base
+  'color-bg': '#E4E1DA',
+  'color-surface': '#FBFAF8',
+  'color-text': '#1C1B19',
+  'color-text-muted': '#55524C',
+  'color-border': '#E7E4DD',
+  'color-primary': '#1C1B19',
+  'color-on-primary': '#FFFFFF',
+  // Repère « à traiter » : points en attente, contour de sélection
+  'color-secondary': '#F0561D',
+  'color-on-secondary': '#1C1B19',
+
+  // Statuts (fond / texte)
+  'status-todo-bg': '#E7E4DD',
+  'status-todo-fg': '#A83200',
+  'status-pending-bg': '#F6DCCF',
+  'status-pending-fg': '#A83200',
+  'status-validated-bg': '#FBFAF8',
+  'status-validated-fg': '#1C1B19',
+  'status-refused-bg': '#F6E4E1',
+  'status-refused-fg': '#A3271B',
+
+  // Typographies (nom de famille Google Fonts)
+  'font-heading': 'Newsreader',
+  'font-body': 'Hanken Grotesk',
+
+  // Cartes mission (« var(…) » : suit automatiquement la couleur de base)
+  'card-bg': 'var(--color-surface)',
+  'card-bg-image': 'none',
+  'card-border-width': '0px',
+  'card-border-color': 'var(--color-border)',
+  'card-radius': '20px',
+  'card-shadow': '0 1px 2px rgba(40,36,30,.10), 0 8px 18px -8px rgba(40,36,30,.24)',
+
+  // Page
+  'page-bg-image': 'none',
+  'page-bg-size': 'cover',
+  'page-bg-repeat': 'no-repeat',
+} as const
+
+/** Valeurs par défaut des thèmes d'avant la nouvelle interface (version 1), là où elles diffèrent. */
+const FIRST_TOKENS: ThemeTokens = {
   'color-bg': '#F4EFE6',
   'color-surface': '#FFFDF8',
   'color-text': '#1F2A24',
   'color-text-muted': '#5B625D',
   'color-border': '#DED6C7',
   'color-primary': '#C2410C',
-  'color-on-primary': '#FFFFFF',
   'color-secondary': '#0F5E63',
   'color-on-secondary': '#FFFFFF',
-
-  // Statuts (fond / texte)
   'status-todo-bg': '#EAE4D8',
   'status-todo-fg': '#4A504C',
   'status-pending-bg': '#FDF0D5',
@@ -27,36 +65,28 @@ export const DEFAULT_TOKENS = {
   'status-validated-fg': '#0B4A4E',
   'status-refused-bg': '#F8E1E4',
   'status-refused-fg': '#9F1239',
-
-  // Typographies (nom de famille Google Fonts)
   'font-heading': 'Fraunces',
   'font-body': 'Instrument Sans',
-
-  // Cartes mission (« var(…) » : suit automatiquement la couleur de base)
-  'card-bg': 'var(--color-surface)',
-  'card-bg-image': 'none',
   'card-border-width': '1px',
-  'card-border-color': 'var(--color-border)',
   'card-radius': '16px',
   'card-shadow': 'none',
-
-  // Badge de points
-  'badge-points-bg': 'var(--color-primary)',
-  'badge-points-fg': 'var(--color-on-primary)',
-  'badge-points-radius': '999px',
-
-  // Page
-  'page-bg-image': 'none',
-  'page-bg-size': 'cover',
-  'page-bg-repeat': 'no-repeat',
-} as const
+}
 
 export type TokenName = keyof typeof DEFAULT_TOKENS
 export type ThemeTokens = Partial<Record<TokenName, string>>
 
+export interface PreviousTheme {
+  tokens: ThemeTokens
+  customCss: string
+}
+
 /** Thème d'une partie, tel que stocké en base (colonne games.theme). */
 export interface GameTheme {
+  /** 2 : pensé pour l'interface actuelle. Sinon, couleurs et polices ne s'appliquent plus. */
+  version?: 2
   tokens?: ThemeTokens
+  /** Thème d'avant la nouvelle interface, gardé en copie pour pouvoir le reprendre. */
+  previous?: PreviousTheme
   logoUrl?: string | null
   headerImageUrl?: string | null
 }
@@ -86,6 +116,23 @@ export function resolveTokens(overrides: ThemeTokens = {}): Record<TokenName, st
   return { ...DEFAULT_TOKENS, ...overrides }
 }
 
+/** Surcharges réellement appliquées aux pages des joueurs. */
+export function activeTokens(theme: GameTheme | null | undefined): ThemeTokens {
+  return theme?.version === 2 ? theme.tokens ?? {} : {}
+}
+
+/** Thème de l'ancienne interface : celui de la partie s'il n'a pas été refait, sinon la copie gardée. */
+export function previousTheme(theme: GameTheme | null | undefined, customCss: string | null | undefined): PreviousTheme | null {
+  if (theme?.version === 2) return theme.previous ?? null
+  const tokens = theme?.tokens ?? {}
+  return Object.keys(tokens).length || customCss?.trim() ? { tokens, customCss: customCss ?? '' } : null
+}
+
+/** Valeurs complètes d'un thème de l'ancienne interface. */
+export function resolvePreviousTokens(previous: PreviousTheme): Record<TokenName, string> {
+  return { ...DEFAULT_TOKENS, ...FIRST_TOKENS, ...previous.tokens }
+}
+
 /** Neutralise une éventuelle balise </style> dans le CSS personnalisé. */
 export function sanitizeCustomCss(css: string | null | undefined): string {
   return (css ?? '').replace(/<\/?style/gi, '')
@@ -113,6 +160,8 @@ export function defaultTokensCss(selector = ':root'): string {
  * disponibles (Google refuse toute la requête si une graisse n'existe pas).
  */
 export const FONT_CATALOG: Record<string, { category: 'serif' | 'sans' | 'display' | 'hand'; weights: number[] }> = {
+  'Newsreader': { category: 'serif', weights: [500] },
+  'Hanken Grotesk': { category: 'sans', weights: [400, 500, 600, 700] },
   'Fraunces': { category: 'serif', weights: [400, 500, 600, 700, 800] },
   'Instrument Sans': { category: 'sans', weights: [400, 500, 600, 700] },
   'Playfair Display': { category: 'serif', weights: [400, 500, 600, 700, 800] },

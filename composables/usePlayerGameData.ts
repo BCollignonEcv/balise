@@ -39,6 +39,17 @@ export function usePlayerGameData() {
     error: null,
   }))
 
+  /** Sessions dans l'ordre des étapes ; le nom de celles qui sont cachées reste sur le serveur. */
+  async function loadSessions(gameId: string) {
+    const { data: rows, error } = await supabase.rpc('get_player_sessions', { p_game_id: gameId })
+    // Base pas encore à jour (migration 0023)
+    if (error?.code === 'PGRST202') {
+      const old = await supabase.from('game_sessions').select('*').eq('game_id', gameId)
+      return { data: sortSessions((old.data ?? []) as GameSession[]), error: old.error }
+    }
+    return { data: ((rows ?? []) as GameSession[]).map(s => ({ ...s, label: s.label ?? '' })), error }
+  }
+
   async function fetchAll(gameId: string, teamId: string) {
     const [missionsRes, submissionsRes, adjustmentsRes, sessionsRes, upcomingRes, membersRes] = await Promise.all([
       supabase.from('missions').select('*').eq('game_id', gameId).order('position').order('created_at'),
@@ -49,7 +60,7 @@ export function usePlayerGameData() {
         .order('created_at', { ascending: false })
         .order('created_at', { referencedTable: 'items' }),
       supabase.from('score_adjustments').select('*').eq('team_id', teamId).order('created_at', { ascending: false }),
-      supabase.from('game_sessions').select('*').eq('game_id', gameId),
+      loadSessions(gameId),
       supabase.rpc('get_upcoming_missions', { p_game_id: gameId }),
       supabase.from('participants').select('id', { count: 'exact', head: true }).eq('team_id', teamId),
     ])
@@ -61,7 +72,7 @@ export function usePlayerGameData() {
     data.value.missions = missionsRes.data as Mission[]
     data.value.submissions = holdRefusals(submissionsRes.data as unknown as TeamSubmission[], () => fetchAll(gameId, teamId))
     data.value.adjustments = adjustmentsRes.data as ScoreAdjustment[]
-    data.value.sessions = sortSessions(sessionsRes.data as GameSession[])
+    data.value.sessions = sessionsRes.data
     data.value.upcoming = upcomingRes.data as UpcomingMission[]
     data.value.teamSize = membersRes.count ?? 1
     data.value.error = null
@@ -105,8 +116,6 @@ export function usePlayerGameData() {
       .on('postgres_changes', { event: '*', schema: 'public', table: 'score_adjustments', filter: `team_id=eq.${teamId}` }, refresh)
       // Mission ajoutée, modifiée ou supprimée par l'admin pendant la partie
       .on('postgres_changes', { event: '*', schema: 'public', table: 'missions', filter: `game_id=eq.${gameId}` }, refresh)
-      // Session ajoutée, décalée ou supprimée par l'admin
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'game_sessions', filter: `game_id=eq.${gameId}` }, refresh)
       // Aussi rappelé après chaque reconnexion : les événements manqués ne sont pas rejoués.
       .subscribe((status) => {
         if (status === 'SUBSCRIBED') refresh()

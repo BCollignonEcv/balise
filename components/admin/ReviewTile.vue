@@ -78,6 +78,7 @@ function onClick() {
     <button v-else type="button" class="tile__bin tile__zoom" title="Agrandir" :aria-label="`Agrandir ${name}`" @click="emit('open')">
       <Maximize2 :size="18" aria-hidden="true" />
     </button>
+    <div class="tile__stack">
     <!-- Mission répétable : une même photo peut valoir plusieurs validations -->
     <div v-if="mode === 'single' && maxTimes > 0 && item.status === 'validated'" class="tile__times" role="group" :aria-label="`${name} compte ${item.weight} fois`">
       <button type="button" title="Compter une fois de moins" aria-label="Compter une fois de moins" :disabled="item.weight <= 1" @click="emit('times', item.weight - 1)"><Minus :size="17" aria-hidden="true" /></button>
@@ -92,6 +93,7 @@ function onClick() {
       @accept="emit('accept')"
       @refuse="emit('refuse')"
     />
+    </div>
   </li>
 </template>
 
@@ -252,12 +254,21 @@ function onClick() {
   color: #A3271B;
 }
 
-.tile__times {
+/* Le compteur prend la largeur des deux boutons du dessous, sans jamais l'agrandir */
+.tile__stack {
   position: absolute;
   right: 12px;
-  bottom: 68px;
+  bottom: 12px;
+  display: grid;
+  gap: 8px;
+  pointer-events: none;
+}
+
+.tile__times {
   display: flex;
   align-items: center;
+  width: 0;
+  min-width: 100%;
   border-radius: 14px;
   background: #FBFAF8;
   box-shadow: 0 6px 16px -6px rgba(0, 0, 0, .6);
@@ -266,14 +277,15 @@ function onClick() {
 }
 
 .tile__times span {
-  min-width: 34px;
+  flex: 1;
   text-align: center;
 }
 
 .tile__times button {
   display: grid;
   place-items: center;
-  width: 42px;
+  flex: 0 1 38px;
+  min-width: 0;
   height: 42px;
   padding: 0;
   border: none;
@@ -314,9 +326,7 @@ function onClick() {
 }
 
 .tile__decision {
-  position: absolute;
-  right: 12px;
-  bottom: 12px;
+  justify-content: flex-end;
 }
 
 /* Les boutons glissent depuis la droite, au survol ou au clavier ; l'état, lui, reste visible */
@@ -376,7 +386,7 @@ function onClick() {
     left: 8px;
   }
 
-  .tile__decision {
+  .tile__stack {
     right: 8px;
     bottom: 8px;
   }

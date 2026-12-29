@@ -1,93 +1,69 @@
 <script setup lang="ts">
-import { KeyRound, Lock } from '@lucide/vue'
+import { AlignLeft, Camera, MapPin, Video } from '@lucide/vue'
 import type { RouteLocationRaw } from 'vue-router'
-import type { AnswerType, MissionStatus } from '~/types/game'
+import type { Mission } from '~/types/database'
+import type { AnswerType } from '~/types/game'
 
+/** Une mission dans la liste des joueurs. Sert aussi aux aperçus du back-office. */
 const props = defineProps<{
   title: string
+  /** Numéro de la mission, le même que dans le back-office. */
+  number?: number
   basePoints: number
   answerTypes: AnswerType[]
-  status: MissionStatus
   imageUrl?: string | null
   hasBonus?: boolean
-  /** Nombre de validations obtenues (missions répétables). */
-  validatedCount?: number
   /** Nombre maximum de validations ; > 1 = mission répétable. */
   maxValidations?: number
-  /** Dernière réponse refusée pendant la partie : la mission reste à faire. */
-  lastRefused?: boolean
+  answerRule?: Mission['answer_rule']
+  answerFormat?: Mission['answer_format']
+  /** Avancement de l'équipe ; absent dans les aperçus : la mission est à faire. */
+  progress?: MissionProgress | null
   to?: RouteLocationRaw
-  /** « grid » : carte verticale ; « list » : ligne compacte (vignette à gauche). */
-  layout?: 'grid' | 'list'
-  /** Session pas encore ouverte : carte verrouillée avec ce libellé (ex. « Dès 15:00 »). */
-  lockedLabel?: string
-  /** Session terminée : carte atténuée, non cliquable. */
+  /** Session terminée : plus rien à envoyer. */
   closed?: boolean
+  /** Plus rien à faire pour l'instant. */
+  done?: boolean
   /** Mission clé : sa validation débloque les autres missions de sa session. */
   isKey?: boolean
 }>()
 
-const repeatable = computed(() => (props.maxValidations ?? 1) > 1)
+const ICONS = { photo: Camera, video: Video, text: AlignLeft, gps: MapPin }
 
-const statusLabel = computed(() => {
-  if (props.status === 'validated' && repeatable.value && (props.validatedCount ?? 0) > 1) {
-    return `Validée ${props.validatedCount} fois`
-  }
-  if (props.closed && props.status === 'refused') return 'Fermée'
-  return undefined
-})
-
-const tag = computed(() => (props.to && !props.lockedLabel && !props.closed ? resolveComponent('NuxtLink') : 'article'))
+const summary = computed(() => ({
+  answerTypes: props.answerTypes,
+  basePoints: props.basePoints,
+  maxValidations: props.maxValidations ?? 1,
+  isKey: !!props.isKey,
+  rule: { answer_rule: props.answerRule, answer_format: props.answerFormat },
+  progress: props.progress,
+}))
+const subtitle = computed(() => missionSubtitle(summary.value))
+const state = computed(() => missionState({ ...summary.value, closed: !!props.closed, done: !!props.done }))
+const tag = computed(() => (props.to ? resolveComponent('NuxtLink') : 'article'))
 </script>
 
 <template>
-  <component
-    :is="tag"
-    :to="tag === 'article' ? undefined : to"
-    class="mission-card"
-    :class="[`mission-card--${status}`, {
-      'mission-card--list': layout === 'list',
-      'mission-card--locked': !!lockedLabel,
-      'mission-card--closed': closed,
-    }]"
-  >
-    <div class="mission-card__media" :class="{ placeholder: !imageUrl }">
-      <img v-if="imageUrl" :src="imageUrl" alt="" loading="lazy">
-      <Lock v-if="lockedLabel" class="mission-card__lock" :size="28" aria-hidden="true" />
-      <AnswerTypeIcon class="mission-card__type" :types="answerTypes" />
-      <PointsBadge v-if="layout !== 'list'" class="mission-card__points" :points="basePoints" />
-    </div>
-
-    <div class="mission-card__body">
-      <div class="mission-card__heading">
-        <h3 class="mission-card__title">{{ title }}</h3>
-        <PointsBadge v-if="layout === 'list'" :points="basePoints" />
-      </div>
-
-      <div class="mission-card__meta">
-        <span v-if="isKey" class="mission-card__key"><KeyRound :size="13" :stroke-width="2.5" aria-hidden="true" /> Mission clé</span>
-        <BonusBadge v-if="hasBonus" />
-        <span v-if="repeatable" class="mission-card__repeat">{{ validatedCount ?? 0 }} / {{ maxValidations }}</span>
-      </div>
-
-      <div class="mission-card__footer">
-        <span v-if="lockedLabel" class="mission-card__locked">
-          <Lock :size="13" :stroke-width="2.5" aria-hidden="true" /> {{ lockedLabel }}
-        </span>
-        <template v-else>
-          <StatusBadge :status="status" :label="statusLabel" />
-          <span v-if="lastRefused && status === 'todo' && !closed" class="mission-card__hint">Réponse refusée, réessaie</span>
-        </template>
-      </div>
-    </div>
+  <component :is="tag" :to="to" class="mission-card" :class="[{ press: to }, `mission-card--${state.tone}`]">
+    <img v-if="imageUrl" class="mission-card__thumb" :src="imageUrl" alt="" loading="lazy">
+    <span v-else class="mission-card__thumb mission-card__thumb--empty" :class="{ 'is-key': isKey }" aria-hidden="true">
+      <template v-if="isKey">?</template>
+      <component :is="ICONS[answerTypes[0] ?? 'photo']" v-else :size="30" :stroke-width="1.6" />
+    </span>
+    <span class="mission-card__text">
+      <span class="mission-card__title"><span v-if="number" class="mission-card__number">{{ number }}.</span> {{ title }}</span>
+      <span class="mission-card__sub">{{ subtitle }}<template v-if="hasBonus && !isKey"> + bonus</template></span>
+      <span class="mission-card__state">{{ state.label }}</span>
+    </span>
   </component>
 </template>
 
 <style scoped>
 .mission-card {
   display: flex;
-  flex-direction: column;
-  overflow: hidden;
+  align-items: center;
+  gap: 14px;
+  padding: 10px;
   border: var(--card-border-width) solid var(--card-border-color);
   border-radius: var(--card-radius);
   background-color: var(--card-bg);
@@ -96,176 +72,69 @@ const tag = computed(() => (props.to && !props.lockedLabel && !props.closed ? re
   background-position: center;
   box-shadow: var(--card-shadow);
   color: var(--color-text);
+  text-align: left;
   text-decoration: none;
-  transition: transform 0.1s;
 }
 
-a.mission-card:active {
-  transform: scale(0.98);
-}
-
-/* Statut lisible d'un coup d'œil : bordure appuyée pour les missions validées */
-.mission-card--validated {
-  border-color: var(--status-validated-fg);
-  border-width: max(2px, var(--card-border-width));
-}
-
-.mission-card--refused .mission-card__media {
-  filter: grayscale(0.7);
-  opacity: 0.8;
-}
-
-.mission-card--locked,
-.mission-card--closed {
-  box-shadow: none;
-}
-
-.mission-card--locked .mission-card__media,
-.mission-card--closed .mission-card__media {
-  filter: grayscale(0.8);
-  opacity: 0.7;
-}
-
-.mission-card--locked .mission-card__body,
-.mission-card--closed .mission-card__body {
-  opacity: 0.75;
-}
-
-.mission-card__lock {
-  position: absolute;
-  top: 50%;
-  left: 50%;
-  color: var(--color-text-muted);
-  transform: translate(-50%, -50%);
-}
-
-.mission-card__locked {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-1);
-  padding: 3px 10px;
-  border-radius: var(--radius-pill);
-  background: var(--status-todo-bg);
-  color: var(--status-todo-fg);
-  font-size: 0.8125rem;
-  font-weight: 600;
-  white-space: nowrap;
-}
-
-.mission-card__media {
-  position: relative;
-  aspect-ratio: 16 / 9;
-}
-
-.mission-card__media img {
-  width: 100%;
-  height: 100%;
+.mission-card__thumb {
+  flex: none;
+  width: 84px;
+  height: 84px;
   object-fit: cover;
+  border-radius: max(0px, calc(var(--card-radius) - 14px));
+  box-shadow: 0 1px 3px rgba(40, 36, 30, .22);
 }
 
-.mission-card__type {
-  position: absolute;
-  top: var(--space-2);
-  left: var(--space-2);
+.mission-card__thumb--empty {
+  display: grid;
+  place-items: center;
+  background: color-mix(in srgb, var(--color-text) 8%, var(--color-bg));
+  box-shadow: none;
+  color: var(--color-text-muted);
 }
 
-.mission-card__points {
-  position: absolute;
-  top: var(--space-2);
-  right: var(--space-2);
+.mission-card__thumb--empty.is-key {
+  background: var(--color-text);
+  color: var(--color-bg);
+  font-family: var(--font-heading);
+  font-size: 2.75rem;
+  line-height: 1;
 }
 
-.mission-card__body {
+.mission-card__text {
   display: flex;
   flex: 1;
   flex-direction: column;
-  gap: var(--space-2);
-  padding: var(--space-3) var(--space-3) var(--space-4);
-}
-
-.mission-card__heading {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: var(--space-2);
-}
-
-/* ---- Disposition en liste : vignette à gauche, texte à droite ---- */
-.mission-card--list {
-  flex-direction: row;
-}
-
-.mission-card--list .mission-card__media {
-  flex: none;
-  width: 104px;
-  aspect-ratio: auto;
-  min-height: 104px;
-}
-
-.mission-card--list .mission-card__type {
-  top: auto;
-  bottom: var(--space-2);
-}
-
-.mission-card--list .mission-card__body {
+  gap: 3px;
   min-width: 0;
-  padding: var(--space-3);
-}
-
-.mission-card--list .mission-card__footer {
-  flex-direction: row;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-2);
 }
 
 .mission-card__title {
-  font-size: 1.0625rem;
-  font-weight: 700;
+  overflow-wrap: anywhere;
+  font-family: var(--font-heading);
+  font-size: 1.25rem;
+  font-weight: 500;
+  line-height: 1.15;
+  letter-spacing: -.015em;
 }
 
-.mission-card__meta {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-2);
+.mission-card__number {
+  color: var(--color-text-muted);
 }
 
-.mission-card__meta:empty {
-  display: none;
+.mission-card__sub {
+  color: var(--color-text-muted);
+  font-size: 0.9375rem;
 }
 
-.mission-card__key {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-1);
-  padding: 2px 8px;
-  border-radius: 6px;
-  background: var(--color-text);
-  color: var(--color-surface);
-  font-size: 0.8125rem;
-  font-weight: 700;
-}
-
-.mission-card__repeat {
-  padding: 2px 8px;
-  border-radius: 6px;
-  background: var(--status-todo-bg);
+.mission-card__state {
   color: var(--status-todo-fg);
-  font-size: 0.8125rem;
+  font-size: 0.9375rem;
   font-weight: 600;
 }
 
-.mission-card__footer {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: var(--space-1);
-  margin-top: auto;
-}
-
-.mission-card__hint {
-  color: var(--status-refused-fg);
-  font-size: 0.75rem;
-  font-weight: 500;
-}
+.mission-card--pending .mission-card__state { color: var(--status-pending-fg); }
+.mission-card--validated .mission-card__state { color: var(--status-validated-fg); }
+.mission-card--refused .mission-card__state { color: var(--status-refused-fg); }
+.mission-card--closed .mission-card__state { color: var(--color-text-muted); }
 </style>

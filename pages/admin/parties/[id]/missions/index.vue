@@ -9,7 +9,7 @@ const supabase = useAdminSupabase()
 const gameId = route.params.id as string
 const base = `/admin/parties/${gameId}`
 const sessionAdmin = useSessionAdmin(gameId)
-const { refresh: refreshMenu } = useAdminGame()
+const { state: menu, refresh: refreshMenu } = useAdminGame()
 
 const game = ref<Pick<Game, 'id' | 'name' | 'mode' | 'starts_at'> | null>(null)
 const missions = ref<Mission[]>([])
@@ -52,74 +52,29 @@ async function load() {
 }
 
 /* ---- Déplacement (souris, doigt ou clavier) ---- */
-const saving = ref(false)
-/** Annonce pour les lecteurs d'écran. */
-const announcement = ref('')
+const { saving, error: moveError, announcement, moveTo, moveBy } = useMissionOrder({ gameId: () => gameId, missions, groups, reload: load })
+watch(saving, busy => busy || refreshMenu())
+watch(moveError, message => (error.value = message))
 
-/** Place une mission à l'index donné d'une section, puis enregistre l'ordre complet. */
-async function moveTo(missionId: string, groupKey: string, index: number) {
-  const mission = missions.value.find(m => m.id === missionId)
-  const target = groups.value.find(g => g.key === groupKey)
-  const source = groups.value.find(g => g.missions.some(m => m.id === missionId))
-  if (!mission || !target || !source || saving.value) return
-  if (target === source && source.missions.indexOf(mission) === index) return
+// Rangées depuis le menu pendant que cette page est ouverte
+const orderOf = (list: Pick<Mission, 'id' | 'session_id'>[]) => list.map(m => `${m.id}:${m.session_id}`).join()
+watch(() => orderOf(menu.value.missions), (order) => {
+  if (menu.value.loaded && !loading.value && !saving.value && order !== orderOf(missions.value)) load()
+})
 
-  const changesGroup = target !== source
-  const label = target.session?.label ?? 'Fil rouge'
-  if (changesGroup && mission.is_key && mission.session_id && !window.confirm(
-    `« ${mission.title} » est la mission clé de sa session. En la déplaçant vers « ${label} », elle ne sera plus mission clé : sa session s’ouvrira alors sans condition.`,
-  )) return
-
-  const moved = changesGroup ? { ...mission, session_id: target.session?.id ?? null, is_key: false } : mission
-  const next = groups.value.flatMap((g) => {
-    const list = g.missions.filter(m => m.id !== missionId)
-    if (g === target) list.splice(index, 0, moved)
-    return list
-  })
-
-  missions.value = next
-  saving.value = true
-  error.value = null
-  let failure: unknown = null
-  if (changesGroup) {
-    const { error: err } = await supabase
-      .from('missions').update({ session_id: moved.session_id, is_key: false }).eq('id', missionId)
-    failure = err
-  }
-  if (!failure) {
-    const { error: err } = await supabase.rpc('reorder_missions', { p_game_id: gameId, p_mission_ids: next.map(m => m.id) })
-    failure = err
-  }
-  if (failure) {
-    // On réaffiche l'ordre réellement enregistré.
-    await load()
-    error.value = friendlyError(failure)
-  }
-  else announcement.value = `« ${mission.title} » : ${label}, position ${index + 1} sur ${target.missions.length + (changesGroup ? 1 : 0)}`
-  saving.value = false
-  refreshMenu()
-}
-
-/** Flèches haut et bas sur la poignée ; en bout de section, passe à la section voisine. */
+/** Flèches haut et bas sur la poignée. */
 async function onKey(event: KeyboardEvent, mission: Mission) {
   const delta = event.key === 'ArrowUp' ? -1 : event.key === 'ArrowDown' ? 1 : 0
   if (!delta) return
   event.preventDefault()
-  const g = groups.value.findIndex(x => x.missions.some(m => m.id === mission.id))
-  const group = groups.value[g]!
-  const index = group.missions.indexOf(mission) + delta
-  const neighbour = groups.value[g + delta]
   const handle = event.currentTarget as HTMLElement
-  if (index >= 0 && index < group.missions.length) await moveTo(mission.id, group.key, index)
-  else if (neighbour) await moveTo(mission.id, neighbour.key, delta < 0 ? neighbour.missions.length : 0)
-  else return
-  await nextTick()
+  if (!await moveBy(mission.id, delta)) return
   // En changeant de section, la ligne est recréée : on retrouve sa poignée.
   ;(handle.isConnected ? handle : document.getElementById(`poignee-${mission.id}`))?.focus()
 }
 
 useDragLists({
-  item: '.mission',
+  item: '.missions .mission',
   list: '.missions',
   disabled: saving,
   onMove: moveTo,

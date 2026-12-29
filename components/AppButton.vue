@@ -24,7 +24,7 @@ const tag = computed(() => (props.to ? resolveComponent('NuxtLink') : 'button'))
     :to="to"
     :type="to ? undefined : type"
     :disabled="to ? undefined : disabled || loading"
-    class="btn"
+    class="btn press"
     :class="[`btn--${variant}`, `btn--${size}`, { 'btn--block': block, 'btn--loading': loading }]"
   >
     <slot />
@@ -45,11 +45,6 @@ const tag = computed(() => (props.to ? resolveComponent('NuxtLink') : 'button'))
   font-weight: 600;
   font-size: 1rem;
   text-decoration: none;
-  transition: filter 0.15s, transform 0.1s;
-}
-
-.btn:active:not(:disabled) {
-  transform: scale(0.98);
 }
 
 .btn:disabled {

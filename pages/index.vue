@@ -1,6 +1,4 @@
 <script setup lang="ts">
-import { Compass } from '@lucide/vue'
-
 definePageMeta({ layout: 'game' })
 useHead({ title: 'Rejoindre une partie · Balise' })
 
@@ -15,9 +13,7 @@ function join() {
 
 <template>
   <main class="home">
-    <div class="home__logo" aria-hidden="true">
-      <Compass :size="28" :stroke-width="2" />
-    </div>
+    <p class="home__logo"><span class="home__dot" aria-hidden="true" /> Balise</p>
 
     <h1 class="home__title">Jeu de piste</h1>
     <p class="home__lead">Saisis le code de la partie donné par l'organisateur.</p>
@@ -50,19 +46,25 @@ function join() {
 }
 
 .home__logo {
-  display: grid;
-  place-items: center;
-  width: 56px;
-  height: 56px;
+  display: flex;
+  align-items: center;
+  gap: 9px;
   margin-bottom: var(--space-5);
-  border-radius: var(--radius-pill);
-  background: var(--color-primary);
-  color: var(--color-on-primary);
+  font-family: var(--font-heading);
+  font-size: 1.5rem;
+  font-weight: 500;
+  letter-spacing: -.015em;
+}
+
+.home__dot {
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: var(--color-secondary);
 }
 
 .home__title {
   font-size: 2.5rem;
-  font-weight: 800;
 }
 
 .home__lead {
@@ -85,9 +87,9 @@ function join() {
 .home__input {
   min-height: 56px;
   padding: 0 var(--space-4);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-lg);
-  background: var(--color-surface);
+  border: 1px solid var(--control-line);
+  border-radius: 17px;
+  background: #FFFFFF;
   font-size: 1.25rem;
   font-weight: 600;
   letter-spacing: 0.08em;

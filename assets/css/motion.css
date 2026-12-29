@@ -1,0 +1,119 @@
+/*
+ * Mouvements communs aux joueurs et au back-office : courts, et seulement en réponse à un geste.
+ * Coupés par la règle prefers-reduced-motion de base.css.
+ */
+:root {
+  --spring: cubic-bezier(.3, 1.5, .5, 1);
+  --glide: cubic-bezier(.2, .8, .2, 1);
+}
+
+/* Appui : le bouton s'enfonce tout de suite, puis revient avec un léger rebond */
+.press {
+  transition: transform .3s var(--spring), background .15s, color .15s, filter .15s;
+}
+
+.press:active:not(:disabled) {
+  transform: scale(.95);
+  transition-duration: .06s, .15s, .15s, .15s;
+}
+
+/*
+ * Fond de l'élément choisi : il s'efface en rétrécissant là où on était, et grandit là où on
+ * vient d'appuyer. L'élément garde un fond transparent, c'est ce calque qui porte la couleur.
+ */
+.swell {
+  position: relative;
+  isolation: isolate;
+}
+
+.swell::before {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: inherit;
+  background: var(--swell-bg, var(--color-surface));
+  box-shadow: 0 1px 3px rgba(40, 36, 30, .22);
+  content: '';
+  opacity: 0;
+  transform: scale(.8);
+  transition: transform .2s ease-in, opacity .2s;
+}
+
+.swell.is-active::before,
+.swell[aria-pressed='true']::before {
+  opacity: 1;
+  transform: none;
+  transition: transform .34s var(--spring), opacity .12s;
+}
+
+/*
+ * Champ choisi : le bord prend la couleur d'accent et un halo s'ouvre autour. Le halo est une
+ * ombre : rien ne bouge autour du champ. Le contour transparent reste pour les contrastes forcés.
+ */
+.input,
+.home__input,
+.join__search {
+  transition: border-color .16s, box-shadow .22s var(--glide);
+}
+
+@supports (color: color-mix(in srgb, red, blue)) {
+  .input:focus,
+  main .home__input.home__input:focus,
+  main .join__search.join__search:focus-within {
+    --focus: var(--color-secondary);
+    border-color: var(--focus);
+    outline: 2px solid transparent;
+    box-shadow: 0 0 0 1px var(--focus), 0 0 0 5px color-mix(in srgb, var(--focus) 22%, transparent);
+  }
+
+  .input.input--wrong:focus {
+    --focus: var(--status-refused-fg);
+  }
+}
+
+/* Contenu qui change : il arrive du côté vers lequel on va */
+@keyframes arrive {
+  from {
+    opacity: 0;
+    transform: translate(var(--from-x, 0), var(--from-y, 8px));
+  }
+}
+
+.arrive {
+  animation: arrive .28s var(--glide);
+}
+
+/* Listes : les lignes se suivent */
+.cascade > * {
+  animation: arrive .32s var(--glide) backwards;
+}
+
+.cascade > :nth-child(2) { animation-delay: 35ms; }
+.cascade > :nth-child(3) { animation-delay: 70ms; }
+.cascade > :nth-child(4) { animation-delay: 105ms; }
+.cascade > :nth-child(5) { animation-delay: 140ms; }
+.cascade > :nth-child(n + 6) { animation-delay: 175ms; }
+
+/* Résultat qui apparaît : coche, vignette envoyée */
+@keyframes pop {
+  0% { opacity: 0; transform: scale(.5); }
+  60% { opacity: 1; transform: scale(1.12); }
+}
+
+.pop {
+  animation: pop .36s var(--glide);
+}
+
+/* Mauvaise réponse */
+@keyframes no {
+  20%, 60% { transform: translateX(-6px); }
+  40%, 80% { transform: translateX(6px); }
+}
+
+.shake {
+  animation: no .32s ease-in-out;
+}
+
+.admin .shell__main > * {
+  animation: arrive .22s var(--glide);
+}

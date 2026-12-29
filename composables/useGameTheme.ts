@@ -5,7 +5,7 @@ import type { MaybeRefOrGetter } from 'vue'
  * racine des pages participant et charge les polices Google nécessaires.
  */
 export function useGameTheme(theme: MaybeRefOrGetter<GameTheme | null | undefined>) {
-  const tokens = computed(() => toValue(theme)?.tokens ?? {})
+  const tokens = computed(() => activeTokens(toValue(theme)))
   const style = computed(() => tokensToCssVars(tokens.value))
   const fontsHref = computed(() => themeFontsHref(tokens.value))
 

@@ -90,6 +90,56 @@ button {
   outline-offset: 2px;
 }
 
+/*
+ * Barres de défilement à la souris : une pastille fine, sans rail, teintée par la couleur du texte.
+ * Les téléphones gardent la leur, qui s'efface toute seule.
+ */
+@media (hover: hover) and (pointer: fine) {
+  /* Place de la barre toujours réservée : rien ne se décale quand elle apparaît */
+  html {
+    overflow-y: scroll;
+  }
+
+  ::-webkit-scrollbar {
+    width: 12px;
+    height: 12px;
+  }
+
+  ::-webkit-scrollbar-track,
+  ::-webkit-scrollbar-corner {
+    background: transparent;
+  }
+
+  /* Page entière : Safari peint du blanc derrière un rail transparent */
+  html::-webkit-scrollbar-track,
+  body::-webkit-scrollbar-track {
+    background: var(--page-bg, var(--color-bg));
+  }
+
+  /* Le bord transparent laisse de l'air autour de la pastille, mais reste saisissable */
+  ::-webkit-scrollbar-thumb {
+    min-height: 44px;
+    border: 3px solid transparent;
+    border-radius: 6px;
+    background: color-mix(in srgb, currentColor 28%, transparent) padding-box;
+  }
+
+  ::-webkit-scrollbar-thumb:hover {
+    background-color: color-mix(in srgb, currentColor 48%, transparent);
+  }
+
+  ::-webkit-scrollbar-thumb:active {
+    background-color: color-mix(in srgb, currentColor 65%, transparent);
+  }
+
+  /* Firefox */
+  @supports not selector(::-webkit-scrollbar) {
+    * {
+      scrollbar-color: color-mix(in srgb, currentColor 32%, transparent) transparent;
+    }
+  }
+}
+
 /* ---- Formulaires ---- */
 .field {
   display: flex;

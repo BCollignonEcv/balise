@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { AnswerType, MissionStatus } from '~/types/game'
+import type { AnswerType } from '~/types/game'
 
 definePageMeta({ layout: 'game' })
 useHead({ title: 'Styleguide · Balise' })
@@ -30,6 +30,7 @@ onBeforeUnmount(() => { theme.value = null })
 const demoThemes: Record<string, GameTheme | null> = {
   'Par défaut': null,
   'Nuit en forêt': {
+    version: 2,
     tokens: {
       'color-bg': '#1B2621',
       'color-surface': '#24322B',
@@ -42,18 +43,16 @@ const demoThemes: Record<string, GameTheme | null> = {
       'card-bg': '#24322B',
       'card-border-color': '#3A4B41',
       'card-radius': '4px',
-      'badge-points-bg': '#E9B949',
-      'badge-points-fg': '#1B2621',
       'status-validated-fg': '#7CC4A4',
       'font-heading': 'Bebas Neue',
       'font-body': 'Nunito',
     },
   },
   'Pop': {
+    version: 2,
     tokens: {
       'color-primary': '#7C3AED',
       'color-secondary': '#DB2777',
-      'badge-points-bg': '#DB2777',
       'card-radius': '28px',
       'card-border-width': '3px',
       'card-border-color': '#1F2A24',
@@ -66,26 +65,14 @@ const activeTheme = ref('Par défaut')
 watch(activeTheme, name => { theme.value = demoThemes[name] ?? null })
 
 /* ---- Données d'exemple (maquette « grille des cartes mission ») ---- */
-interface DemoMission {
-  title: string
-  basePoints: number
-  answerTypes: AnswerType[]
-  status: MissionStatus
-  hasBonus?: boolean
-  validatedCount?: number
-  maxValidations?: number
-  lastRefused?: boolean
-}
-
-const missions: DemoMission[] = [
-  { title: 'Photo de groupe au sommet', basePoints: 50, answerTypes: ['photo'], status: 'validated' },
-  { title: 'Chante l’hymne de l’équipe', basePoints: 80, answerTypes: ['video'], status: 'pending', hasBonus: true },
-  { title: 'L’énigme du phare', basePoints: 40, answerTypes: ['text'], status: 'todo' },
-  { title: 'Rejoins la balise nord', basePoints: 60, answerTypes: ['gps'], status: 'validated' },
-  { title: 'Récolte de coquillages', basePoints: 10, answerTypes: ['photo'], status: 'validated', validatedCount: 3, maxValidations: 10 },
-  { title: 'Pyramide humaine', basePoints: 70, answerTypes: ['photo'], status: 'todo', hasBonus: true, lastRefused: true },
-  { title: 'Interview d’un inconnu', basePoints: 50, answerTypes: ['photo', 'video'], status: 'todo', hasBonus: true },
-  { title: 'Le point culminant', basePoints: 40, answerTypes: ['gps'], status: 'refused' },
+const demoProgress = (p: Partial<MissionProgress>): MissionProgress => ({
+  status: 'todo', open: [], missing: [], validatedCount: 0, pendingCount: 0, refusedCount: 0, lastRefused: false, completed: false, filesUsed: 0, fileLimit: 1, ...p,
+})
+const missions: { title: string; basePoints: number; answerTypes: AnswerType[]; hasBonus?: boolean; maxValidations?: number; done?: boolean; isKey?: boolean; progress: MissionProgress }[] = [
+  { title: 'L’énigme du phare', basePoints: 40, answerTypes: ['text'], hasBonus: true, progress: demoProgress({}) },
+  { title: 'Récolte de coquillages', basePoints: 10, answerTypes: ['photo'], maxValidations: 10, progress: demoProgress({ status: 'validated', validatedCount: 3, pendingCount: 2, filesUsed: 5, fileLimit: 10 }) },
+  { title: 'Pyramide humaine', basePoints: 70, answerTypes: ['photo'], progress: demoProgress({ refusedCount: 1, lastRefused: true }) },
+  { title: 'Où va-t-on ?', basePoints: 10, answerTypes: ['text'], isKey: true, done: true, progress: demoProgress({ status: 'validated', validatedCount: 1, completed: true }) },
 ]
 
 const colorTokens = [
@@ -93,7 +80,6 @@ const colorTokens = [
   'color-border', 'color-primary', 'color-secondary',
 ] as const
 
-const statuses: MissionStatus[] = ['todo', 'pending', 'validated', 'refused']
 </script>
 
 <template>
@@ -154,14 +140,8 @@ const statuses: MissionStatus[] = ['todo', 'pending', 'validated', 'refused']
     </section>
 
     <section class="sg__panel">
-      <h2>Badges</h2>
+      <h2>Types de réponse</h2>
       <div class="sg__row">
-        <StatusBadge v-for="s in statuses" :key="s" :status="s" />
-        <StatusBadge status="validated" label="Validée 3 fois" />
-      </div>
-      <div class="sg__row">
-        <PointsBadge :points="70" />
-        <BonusBadge />
         <AnswerTypeIcon :types="['photo']" />
         <AnswerTypeIcon :types="['video']" />
         <AnswerTypeIcon :types="['text']" />
@@ -173,7 +153,7 @@ const statuses: MissionStatus[] = ['todo', 'pending', 'validated', 'refused']
     <section>
       <h2 class="sg__section-title">Cartes mission</h2>
       <div class="sg__grid">
-        <MissionCard v-for="m in missions" :key="m.title" v-bind="m" />
+        <MissionCard v-for="(m, i) in missions" :key="m.title" v-bind="m" :number="i + 1" />
       </div>
     </section>
   </main>

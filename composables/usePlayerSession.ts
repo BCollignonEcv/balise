@@ -18,6 +18,10 @@ const CLAIM_ERRORS: Record<string, string> = {
   not_authenticated: 'Session introuvable, recharge la page.',
 }
 
+/** Numéro des chargements : une réponse en retard ne remplace jamais une plus récente. */
+let lastRequest = 0
+let lastApplied = 0
+
 /** Session participant : partie courante, identité choisie sur cet appareil. */
 export function usePlayerSession() {
   const supabase = usePlayerSupabase()
@@ -39,8 +43,11 @@ export function usePlayerSession() {
   async function load(code: string, { silent = false } = {}) {
     if (!silent) state.value.loading = true
     state.value.code = code
+    const request = ++lastRequest
     const requestedAt = Date.now()
     const { data, error } = await supabase.rpc('get_join_info', { p_code: code })
+    if (request < lastApplied) return
+    lastApplied = request
     if (error) {
       if (!silent) state.value.error = friendlyError(error)
     }
@@ -80,6 +87,12 @@ export function usePlayerSession() {
     if (error) {
       const key = Object.keys(CLAIM_ERRORS).find(k => error.message.includes(k))
       throw new Error(key ? CLAIM_ERRORS[key] : friendlyError(error))
+    }
+    // Nom enregistré, mais la partie n'a pas pu être relue (coupure de réseau) : on insiste une fois.
+    if (!me.value && state.value.code) {
+      await new Promise(resolve => setTimeout(resolve, 1000))
+      await load(state.value.code, { silent: true })
+      if (!me.value) throw new Error('La connexion a été interrompue. Vérifie ton réseau et réessaie.')
     }
   }
 

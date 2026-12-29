@@ -33,7 +33,7 @@ const refuseLabel = computed(() => {
         <span class="choice__icon"><Check :size="19" :stroke-width="2.5" aria-hidden="true" /></span>
       </button>
     </template>
-    <span v-if="item.status !== 'pending'" class="choice choice--yes choice--state" :class="`is-${item.status}`">
+    <span v-if="item.status !== 'pending'" class="choice choice--yes choice--state" :class="[`is-${item.status}`, { 'is-bare': item.status === 'validated' }]">
       <span class="choice__word">{{ item.status === 'validated' ? 'Validée' : refusalLabel(item) }}</span>
       <span v-if="item.status === 'validated' && item.weight > 1" class="choice__times">×{{ item.weight }}</span>
       <span class="choice__icon">
@@ -120,6 +120,33 @@ button.choice:hover :deep(svg) {
 .is-refused .choice__icon {
   background: #C0301C;
   color: #FFFFFF;
+}
+
+/* Validée : la coche suffit, le mot reste lu par les lecteurs d'écran */
+.is-bare {
+  gap: 0;
+  padding: 0 5px;
+}
+
+.is-bare .choice__times {
+  margin: 0 9px 0 8px;
+}
+
+.is-bare .choice__word {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+
+.is-bare .choice__icon {
+  animation: pop .36s var(--glide);
+}
+
+@keyframes pop {
+  0% { opacity: 0; transform: scale(.5); }
+  60% { opacity: 1; transform: scale(1.12); }
 }
 
 /* Au survol, la couleur annonce la décision */

@@ -38,7 +38,6 @@ useHead({ title: notFound.value ? 'Page introuvable' : 'Erreur' })
 
 .error-page__title {
   font-size: 2.25rem;
-  font-weight: 800;
 }
 
 .error-page__text {

@@ -23,7 +23,7 @@ const tag = computed(() => (props.to ? resolveComponent('NuxtLink') : 'button'))
     :to="to"
     :type="to ? undefined : type"
     :disabled="to ? undefined : disabled || loading"
-    class="action"
+    class="action press"
     :class="[`action--${variant}`, { 'is-loading': loading }]"
   >
     <span class="action__label"><slot /></span>
@@ -49,7 +49,6 @@ const tag = computed(() => (props.to ? resolveComponent('NuxtLink') : 'button'))
   font-weight: 600;
   text-align: left;
   text-decoration: none;
-  transition: background 0.15s, transform 0.1s;
 }
 
 .action__label {
@@ -98,8 +97,12 @@ const tag = computed(() => (props.to ? resolveComponent('NuxtLink') : 'button'))
   background: #33312D;
 }
 
-.action:active:not(:disabled) {
-  transform: scale(0.98);
+.action__icon :deep(svg) {
+  transition: transform .3s var(--spring);
+}
+
+.action:active:not(:disabled) .action__icon :deep(svg) {
+  transform: scale(.8);
 }
 
 .action:focus-visible {

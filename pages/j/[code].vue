@@ -23,19 +23,41 @@ const code = computed(() => String(route.params.code ?? '').toUpperCase())
 const isJoinPage = computed(() => route.name === 'j-code')
 const ready = ref(false)
 
+/* ---- Navigation : la barre reste en place, la page arrive du côté où l'on va ---- */
+const TABS = ['j-code-missions', 'j-code-classement', 'j-code-equipe']
+const tabIndex = computed(() => TABS.indexOf(String(route.name)))
+const move = ref<Record<string, string>>({})
+const stopMoving = useRouter().beforeEach((to, from) => {
+  const [next, last] = [TABS.indexOf(String(to.name)), TABS.indexOf(String(from.name))]
+  if (next >= 0 && last >= 0) move.value = { '--from-x': next > last ? '28px' : '-28px', '--from-y': '0px' }
+  // Ouvrir une mission monte, en revenir redescend.
+  else move.value = { '--from-x': '0px', '--from-y': next < 0 ? '22px' : '-14px' }
+})
+onBeforeUnmount(stopMoving)
+
 useHead(() => ({
   title: game.value ? `${game.value.name} · Jeu de piste` : 'Jeu de piste',
   // CSS personnalisé de la partie : uniquement sur les pages participant (retiré en quittant)
-  style: game.value?.custom_css
+  style: game.value?.custom_css && game.value.theme?.version === 2
     ? [{ key: 'game-custom-css', innerHTML: sanitizeCustomCss(game.value.custom_css) }]
     : [],
 }))
 
+/** Change d'écran ; si la page ne se charge pas (réseau, nouvelle version en ligne), recharge tout. */
+async function go(path: string) {
+  try {
+    await navigateTo(path, { replace: true })
+  }
+  catch {
+    window.location.replace(path)
+  }
+}
+
 /** Envoie l'appareil au bon écran selon qu'il a déjà choisi un nom. */
 function guard() {
   if (!game.value) return
-  if (!me.value && !isJoinPage.value) navigateTo(`/j/${code.value}`, { replace: true })
-  else if (me.value && isJoinPage.value) navigateTo(`/j/${code.value}/missions`, { replace: true })
+  if (!me.value && !isJoinPage.value) go(`/j/${code.value}`)
+  else if (me.value && isJoinPage.value) go(`/j/${code.value}/missions`)
 }
 
 /* ---- Réinitialisation en direct ---- */
@@ -56,6 +78,10 @@ function subscribe(gameId: string) {
     // Une validation ou un ajustement a changé les scores : on recharge le classement.
     .on('broadcast', { event: 'scores_changed' }, () => {
       if (me.value) leaderboard.refresh()
+    })
+    // Session ajoutée, décalée, renommée ou supprimée par l'organisateur
+    .on('broadcast', { event: 'sessions_changed' }, () => {
+      if (me.value) gameData.refresh()
     })
     // Date limite prolongée, partie terminée… (reçu uniquement une fois membre de la partie)
     .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'games', filter: `id=eq.${gameId}` }, () => {
@@ -83,7 +109,7 @@ useCatchUp(() => {
  * Même chose à la fermeture d'une session que l'équipe n'a jamais débloquée.
  */
 const clock = useGameClock()
-const { isSplit, stateOf } = usePlayerSessions(clock)
+const { isSplit, stateOf, stepLabel } = usePlayerSessions(clock)
 const sessionNotice = useSessionOpenedNotice()
 /** Sessions ouvertes ou terminées (selon l'horloge) dont on n'a encore que l'aperçu des missions. */
 const sessionsToReveal = computed(() => {
@@ -105,7 +131,7 @@ watch(
     }
     const opened = sessionsToReveal.value.filter(s => stateOf(s) === 'open')
     if (ids !== previousIds && opened.length) {
-      sessionNotice.value = `${opened.map(s => s.label).join(', ')} : de nouvelles missions sont disponibles !`
+      sessionNotice.value = `${opened.map(stepLabel).join(', ')} : de nouvelles missions sont disponibles !`
     }
     if (revealAttempts < 5) {
       revealTimer = setTimeout(() => {
@@ -170,10 +196,19 @@ watch(() => game.value?.id, (id, previous) => {
     </template>
   </div>
 
-  <NuxtPage v-else />
+  <template v-else>
+    <div class="stage" :style="move"><NuxtPage /></div>
+    <PlayerTabBar v-if="me && tabIndex >= 0" :code="code" :index="tabIndex" />
+  </template>
 </template>
 
 <style scoped>
+/* La page qui arrive de côté ne doit pas élargir l’écran : la barre du bas se décalerait avec lui */
+.stage {
+  overflow-x: hidden;
+  overflow-x: clip;
+}
+
 .screen {
   display: flex;
   flex-direction: column;
@@ -186,7 +221,6 @@ watch(() => game.value?.id, (id, previous) => {
 
 .screen__title {
   font-size: 2rem;
-  font-weight: 800;
 }
 
 .muted {

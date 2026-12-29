@@ -11,7 +11,7 @@ export default defineNuxtConfig({
 
   typescript: { strict: true },
 
-  css: ['~/assets/css/base.css', '~/assets/css/admin.css'],
+  css: ['~/assets/css/base.css', '~/assets/css/player.css', '~/assets/css/admin.css', '~/assets/css/motion.css'],
 
   runtimeConfig: {
     public: {
@@ -26,7 +26,7 @@ export default defineNuxtConfig({
       title: 'Balise',
       meta: [
         { name: 'viewport', content: 'width=device-width, initial-scale=1, viewport-fit=cover' },
-        { name: 'theme-color', content: '#F4EFE6' },
+        { name: 'theme-color', content: '#E4E1DA' },
       ],
       // Thème par défaut (tokens) inscrit dans le HTML : présent partout, page d'erreur comprise.
       style: [{ key: 'default-tokens', innerHTML: defaultTokensCss() }],
@@ -36,7 +36,7 @@ export default defineNuxtConfig({
         { rel: 'preconnect', href: 'https://fonts.gstatic.com', crossorigin: '' },
         {
           rel: 'stylesheet',
-          href: 'https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,400..800&family=Instrument+Sans:wght@400..700&display=swap',
+          href: 'https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@400;500;600;700&family=Newsreader:opsz,wght@6..72,500&display=swap',
         },
       ],
     },

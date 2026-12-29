@@ -45,11 +45,27 @@ export function usePlayerSessions(clock: GameClock) {
     return stateOf(session)
   }
 
+  /** « Étape 2 », dans l'ordre d'ouverture. */
+  function stepLabel(session: GameSession): string {
+    return `Étape ${data.value.sessions.findIndex(s => s.id === session.id) + 1}`
+  }
+
+  /** Nom de l'étape, ou « Étape 2 » tant que le serveur le garde caché. */
+  function sessionName(session: GameSession): string {
+    return session.label || stepLabel(session)
+  }
+
+  /** Numéro d'une mission : son rang dans toute la partie, comme dans le back-office. */
+  const numbers = computed(() => {
+    const all = [...data.value.missions, ...data.value.upcoming].sort((a, b) => a.position - b.position)
+    return new Map(groupMissions(all, data.value.sessions, isSplit.value).flatMap(g => g.missions).map((m, i) => [m.id, i + 1]))
+  })
+
   function windowOf(session: GameSession) {
     return sessionWindow(session, clock.startsAtMs.value)
   }
 
-  return { isSplit, sessionOf, keyOf, keyValidated, stateOf, missionState, windowOf }
+  return { isSplit, sessionOf, keyOf, keyValidated, stateOf, missionState, windowOf, stepLabel, sessionName, numbers }
 }
 
 /** Bandeau « nouvelle session ouverte », affiché sur la liste des missions. */

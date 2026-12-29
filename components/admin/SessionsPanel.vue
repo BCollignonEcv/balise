@@ -69,6 +69,17 @@ function add() {
   run(() => sessionAdmin.save(null, { ...defaults.value, start_offset_min: start, end_offset_min: Math.min(start + 60, Math.max(start + 15, total)) }))
 }
 
+/* « Ajouter, une session » dans le menu : la session est créée en arrivant ici. */
+const route = useRoute()
+const panel = ref<HTMLElement | null>(null)
+watch(() => route.query.ajouter === 'session' && state.value.loaded, async (asked) => {
+  if (!asked) return
+  await navigateTo({ query: {} }, { replace: true })
+  add()
+  await nextTick()
+  panel.value?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+}, { immediate: true })
+
 const save = (values: SessionFormValues) =>
   run(() => sessionAdmin.save(editing.value === 'new' ? null : editing.value, values))
 
@@ -83,10 +94,10 @@ function destroy(session: GameSession) {
 </script>
 
 <template>
-  <section class="panel">
+  <section ref="panel" class="panel">
     <h2 class="panel__title">Sessions</h2>
     <p class="field__hint">
-      <template v-if="sessions.length"><template v-if="startsAtMs">Glisse une barre pour la déplacer, tire un bord pour l’allonger ou la réduire. </template>Avant l’ouverture, les équipes voient seulement le titre des missions.</template>
+      <template v-if="sessions.length"><template v-if="startsAtMs">Glisse une barre pour la déplacer, tire un bord pour l’allonger ou la réduire. </template>Avant l’ouverture, les équipes voient « Étape 1 », « Étape 2 »…, sans le nom de la session ni ses missions.</template>
       <template v-else>Facultatives. Sans session, toutes les missions sont disponibles pendant toute la partie. Avec des sessions, elles s’ouvrent et se ferment à l’heure choisie.</template>
       <template v-if="sessions.length && !startsAtMs"><br>Les heures seront connues une fois l’heure de début de la partie fixée.</template>
     </p>

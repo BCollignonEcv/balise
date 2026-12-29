@@ -84,6 +84,10 @@ export function useAdminReview(gameId: string) {
     if (channel) supabase.removeChannel(channel)
   })
 
+  /** Dans l'ordre du menu : fil rouge, puis sessions. */
+  const { numbers } = useAdminGame()
+  const ordered = computed(() => [...missions.value].sort((a, b) => (numbers.value.get(a.id) ?? 0) - (numbers.value.get(b.id) ?? 0)))
+
   const missionById = computed(() => new Map(missions.value.map(m => [m.id, m])))
   const teamById = computed(() => new Map(teams.value.map(t => [t.id, t])))
 
@@ -117,7 +121,7 @@ export function useAdminReview(gameId: string) {
   }
 
   return {
-    game, teams, missions, submissions, adjustments, loading, error,
+    game, teams, missions: ordered, submissions, adjustments, loading, error,
     missionById, teamById, pendingCount, scoreOf, addAdjustment, deleteAdjustment,
   }
 }

@@ -18,7 +18,7 @@ const items = computed(() => [
       v-for="i in items"
       :key="i.to"
       :to="i.to"
-      class="bar__item"
+      class="bar__item press"
       :class="{ 'is-active': i.active }"
       :aria-current="i.active ? 'page' : undefined"
     >
